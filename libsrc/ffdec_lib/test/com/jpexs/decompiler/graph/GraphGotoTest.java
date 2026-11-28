@@ -31,6 +31,7 @@ import com.jpexs.decompiler.graph.model.CommentItem;
 import com.jpexs.decompiler.graph.model.ScriptEndItem;
 import com.jpexs.decompiler.graph.model.TrueItem;
 import com.jpexs.decompiler.graph.model.UniversalLoopItem;
+import com.jpexs.decompiler.graph.model.NotItem;
 import com.jpexs.helpers.utf8.Utf8Helper;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -51,6 +52,110 @@ public class GraphGotoTest {
 
     private void removeUnreachable(List<GraphTargetItem> commands) {
         new Graph(null, null, Collections.emptyList(), 0).removeUnreachableCommands(commands);
+    }
+
+    private void structureTails(List<GraphTargetItem> root, List<Loop> loops) throws ReflectiveOperationException {
+        Method structure = Graph.class.getDeclaredMethod("structureSharedConditionalTails", List.class, List.class, List.class);
+        structure.setAccessible(true);
+        structure.invoke(new Graph(null, null, Collections.emptyList(), 0), root, root, loops);
+    }
+
+    private int countIdentity(List<GraphTargetItem> commands, GraphTargetItem target) {
+        int count = 0;
+        for (GraphTargetItem item : commands) {
+            if (item == target) {
+                count++;
+            }
+            if (item instanceof Block) {
+                for (List<GraphTargetItem> sub : ((Block) item).getSubs()) {
+                    count += countIdentity(sub, target);
+                }
+            }
+        }
+        return count;
+    }
+
+    @DataProvider(name = "sharedTailSides")
+    public Object[][] sharedTailSides() {
+        List<Object[]> result = new ArrayList<>();
+        for (boolean targetTrue : new boolean[]{false, true}) {
+            for (boolean jumpTrue : new boolean[]{false, true}) {
+                for (boolean prefix : new boolean[]{false, true}) {
+                    result.add(new Object[]{targetTrue, jumpTrue, prefix});
+                }
+            }
+        }
+        return result.toArray(new Object[0][]);
+    }
+
+    @Test(dataProvider = "sharedTailSides")
+    public void testConditionalSharedTailPreservesJumpPrefixOnce(boolean targetTrue, boolean jumpTrue, boolean prefix) throws ReflectiveOperationException {
+        GraphTargetItem before = new CommentItem("before");
+        GraphTargetItem after = new CommentItem("after");
+        GraphTargetItem first = new CommentItem("first branch");
+        GraphTargetItem second = new CommentItem("second branch");
+        GraphTargetItem shared = new CommentItem("shared");
+        IfItem nested = new IfItem(null, null, null, new TrueItem(null, null, null), commands(new CommentItem("nested")), commands());
+        LabelItem label = new LabelItem(null, null, null, "shared");
+        GotoItem jump = new GotoItem(null, null, null, "shared");
+        TrueItem condition = new TrueItem(null, null, null);
+        List<GraphTargetItem> jumping = prefix ? commands(second, nested, jump) : commands(jump);
+        IfItem gate = new IfItem(null, null, null, condition,
+                jumpTrue ? jumping : commands(), jumpTrue ? commands() : jumping);
+        List<GraphTargetItem> target = commands(first, label, shared);
+        IfItem branch = new IfItem(null, null, null, new TrueItem(null, null, null),
+                targetTrue ? target : commands(gate), targetTrue ? commands(gate) : target);
+        List<GraphTargetItem> root = commands(before, branch, after);
+        List<Loop> loops = new ArrayList<>();
+        structureTails(root, loops);
+        Assert.assertSame(root.get(0), before);
+        Assert.assertSame(root.get(2), after);
+        Assert.assertTrue(root.get(1) instanceof UniversalLoopItem);
+        UniversalLoopItem loop = (UniversalLoopItem) root.get(1);
+        Assert.assertEquals(loops.size(), 1);
+        Assert.assertSame(loop.commands.get(0), branch);
+        Assert.assertSame(loop.commands.get(1), shared);
+        Assert.assertTrue(loop.commands.get(2) instanceof BreakItem);
+        Assert.assertEquals(target, Collections.singletonList(first));
+        Assert.assertEquals(countIdentity(root, shared), 1);
+        Assert.assertEquals(countIdentity(root, first), 1);
+        Assert.assertEquals(countIdentity(root, jump), 0);
+        Assert.assertEquals(countIdentity(root, label), 0);
+        if (prefix) {
+            Assert.assertSame(gate.expression, condition);
+            Assert.assertEquals(jumping, Arrays.asList(second, nested));
+            Assert.assertEquals(countIdentity(root, second), 1);
+            Assert.assertEquals(countIdentity(root, nested), 1);
+        } else if (jumpTrue) {
+            Assert.assertTrue(gate.expression instanceof NotItem);
+            Assert.assertSame(gate.expression.value, condition);
+        }
+        List<GraphTargetItem> skipping = prefix && jumpTrue ? gate.onFalse : gate.onTrue;
+        Assert.assertEquals(skipping.size(), 1);
+        Assert.assertTrue(skipping.get(0) instanceof BreakItem);
+        Assert.assertEquals(((BreakItem) skipping.get(0)).loopId, loop.loop.id);
+    }
+
+    @DataProvider(name = "sharedTailPrefixTransfers")
+    public Object[][] sharedTailPrefixTransfers() {
+        return new Object[][]{{new BreakItem(null, null, null, 0)}, {new ContinueItem(null, null, null, 0)},
+            {new ReturnVoidAVM2Item(null, null)}, {new ThrowAVM2Item(null, null, new TrueItem(null, null, null))},
+            {new GotoItem(null, null, null, "elsewhere")}};
+    }
+
+    @Test(dataProvider = "sharedTailPrefixTransfers")
+    public void testConditionalSharedTailRejectsTransferringPrefix(GraphTargetItem transfer) throws ReflectiveOperationException {
+        LabelItem label = new LabelItem(null, null, null, "shared");
+        GotoItem jump = new GotoItem(null, null, null, "shared");
+        List<GraphTargetItem> jumping = commands(transfer, jump);
+        IfItem gate = new IfItem(null, null, null, new TrueItem(null, null, null), jumping, commands());
+        List<GraphTargetItem> target = commands(new CommentItem("first"), label, new CommentItem("shared"));
+        IfItem branch = new IfItem(null, null, null, new TrueItem(null, null, null), target, commands(gate));
+        List<GraphTargetItem> root = commands(branch);
+        structureTails(root, new ArrayList<>());
+        Assert.assertSame(root.get(0), branch);
+        Assert.assertSame(target.get(1), label);
+        Assert.assertEquals(jumping, Arrays.asList(transfer, jump));
     }
 
     @DataProvider(name = "conditionalTailGuards")

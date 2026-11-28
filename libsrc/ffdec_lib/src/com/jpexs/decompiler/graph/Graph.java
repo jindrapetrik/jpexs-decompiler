@@ -1278,12 +1278,13 @@ public class Graph {
                     continue;
                 }
                 IfItem gate = (IfItem) other.get(0);
-                boolean jumpOnTrue = gate.onFalse.isEmpty() && gate.onTrue.size() == 1;
-                boolean jumpOnFalse = gate.onTrue.isEmpty() && gate.onFalse.size() == 1;
+                boolean jumpOnTrue = gate.onFalse.isEmpty() && !gate.onTrue.isEmpty();
+                boolean jumpOnFalse = gate.onTrue.isEmpty() && !gate.onFalse.isEmpty();
                 if (!jumpOnTrue && !jumpOnFalse) {
                     continue;
                 }
-                GraphTargetItem last = (jumpOnTrue ? gate.onTrue : gate.onFalse).get(0);
+                List<GraphTargetItem> jumpingBranch = jumpOnTrue ? gate.onTrue : gate.onFalse;
+                GraphTargetItem last = jumpingBranch.get(jumpingBranch.size() - 1);
                 if (!(last instanceof GotoItem) || ((GotoItem) last).targetCommands != null) {
                     continue;
                 }
@@ -1305,12 +1306,20 @@ public class Graph {
                     for (int k = target.size() - 1; k >= j; k--) {
                         target.remove(k);
                     }
-                    if (jumpOnTrue) {
-                        gate.expression = new NotItem(dialect, null, gate.getLineStartItem(), gate.expression);
+                    jumpingBranch.remove(jumpingBranch.size() - 1);
+                    BreakItem skip = new BreakItem(dialect, jump.getSrc(), jump.getLineStartItem(), loop.id);
+                    if (jumpingBranch.isEmpty()) {
+                        if (jumpOnTrue) {
+                            gate.expression = new NotItem(dialect, null, gate.getLineStartItem(), gate.expression);
+                        }
+                        gate.onTrue = new ArrayList<>();
+                        gate.onFalse = new ArrayList<>();
+                        gate.onTrue.add(skip);
+                    } else {
+                        // Preserve the statements before the jump on their
+                        // original side, and skip the shared suffix otherwise.
+                        (jumpOnTrue ? gate.onFalse : gate.onTrue).add(skip);
                     }
-                    gate.onTrue = new ArrayList<>();
-                    gate.onFalse = new ArrayList<>();
-                    gate.onTrue.add(new BreakItem(dialect, jump.getSrc(), jump.getLineStartItem(), loop.id));
                     List<GraphTargetItem> body = new ArrayList<>();
                     body.add(branch);
                     body.addAll(suffix);

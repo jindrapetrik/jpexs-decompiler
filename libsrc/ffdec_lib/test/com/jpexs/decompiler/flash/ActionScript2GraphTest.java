@@ -341,6 +341,32 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result), result);
     }
 
+    @Test(dataProvider = "conditionalSharedTailPaths")
+    public void testConditionalSharedTailWithJumpPrefixPreservesEveryPath(boolean initialized, Object counter, boolean splitStack) throws Exception {
+        String sharedTail = (splitStack ? "loadCount: GetVariable\nJump incrementCount\nincrementCount: " : "GetVariable\n")
+                + "Increment\nSetVariable\nPush \"result\", \"SHARED\"\nSetVariable\nJump after\n";
+        String pcode = "Push \"sharedCount\", 0, \"result\", \"SKIPPED\"\nSetVariable\nSetVariable\nJump test\n"
+                + "shared: Push \"sharedCount\", \"sharedCount\"\n" + (splitStack ? "Jump loadCount\n" : sharedTail)
+                + "test: Push \"initialized\"\nGetVariable\nIf already\n"
+                + "Push \"counter\", 0\nSetVariable\nPush \"initialized\", true\nSetVariable\nJump shared\n"
+                + "already: Push \"counter\"\nGetVariable\nPush 1\nGreater\nIf after\n"
+                + "Push \"counter\", \"counter\"\nGetVariable\nDecrement\nSetVariable\n"
+                + "Push \"counter\"\nGetVariable\nPush -2\nLess2\nNot\nIf keep\nPush \"counter\", -2\nSetVariable\n"
+                + "keep: Jump shared\n" + (splitStack ? sharedTail : "")
+                + "after: Push \"counter\", \"counter\"\nGetVariable\nIncrement\nSetVariable\n";
+        SWF swf = new SWF();
+        List<Action> original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        for (int mode : new int[]{0, 1}) {
+            String result = decompile(swf, new DoActionTag(swf), original, mode);
+            Assert.assertFalse(result.contains("§§"), result);
+            Assert.assertEquals(result.split("\"SHARED\"", -1).length - 1, 1, result);
+            List<Action> compiled = new ActionScript2Parser(swf, new DoActionTag(swf)).actionsFromString(result, Utf8Helper.charsetName);
+            LocalDataArea before = runConditionalSharedTail(original, initialized, counter);
+            LocalDataArea after = runConditionalSharedTail(compiled, initialized, counter);
+            Assert.assertEquals(after.localVariables, before.localVariables, result);
+        }
+    }
+
     @DataProvider(name = "overlappingFunctionTails")
     public Object[][] overlappingFunctionTails() {
         return new Object[][]{{false}, {true}};
