@@ -419,6 +419,14 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
     }
 
     private boolean replaceExecutionResult(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result) throws InterruptedException {
+        if (replaceExecutionResultCandidate(actions, iterator, actionItem, result)) {
+            return true;
+        }
+        return result.stackOnlyResult != null
+                && replaceExecutionResultCandidate(actions, iterator, actionItem, result.stackOnlyResult);
+    }
+
+    private boolean replaceExecutionResultCandidate(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result) throws InterruptedException {
         // Count each literal as at least one instruction before constructing the replacement.
         int minReplacementCount = 1 + result.stack.size() + 3 * result.variables.size();
         if (result.constantPool != null) {
@@ -888,6 +896,18 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             }
 
             if (isEnd || (stack.allItemsFixed() && (action instanceof ActionPop || action instanceof ActionIf || (jumpFound && action instanceof ActionJump) || action instanceof ActionSetVariable))) {
+                if (result.item != null && result.variables.isEmpty() && !localData.localVariables.isEmpty()) {
+                    // Keep the last stack-only prefix. Evaluating the real code
+                    // after an opaque branch can accumulate so many assignments
+                    // that replacing the full result would grow the script.
+                    result.stackOnlyResult = new ExecutionResult();
+                    result.stackOnlyResult.item = result.item;
+                    result.stackOnlyResult.instructionsProcessed = result.instructionsProcessed;
+                    result.stackOnlyResult.minSkippedInstructions = result.minSkippedInstructions;
+                    result.stackOnlyResult.maxSkippedInstructions = result.maxSkippedInstructions;
+                    result.stackOnlyResult.constantPool = result.constantPool;
+                    result.stackOnlyResult.stack.addAll(result.stack);
+                }
                 result.item = item;
                 result.instructionsProcessed = instructionsProcessed;
                 result.minSkippedInstructions = skippedInstructions;
@@ -952,6 +972,8 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
 
         public Set<String> defines = new HashSet<>();
 
+        public ExecutionResult stackOnlyResult;
+
         public void clear() {
             item = null;
             instructionsProcessed = 0;
@@ -962,6 +984,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             constantPool = null;
             variables.clear();
             defines.clear();
+            stackOnlyResult = null;
         }
     }
 }

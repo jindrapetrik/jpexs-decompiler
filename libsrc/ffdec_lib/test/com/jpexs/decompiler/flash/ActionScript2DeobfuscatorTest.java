@@ -19,11 +19,13 @@ package com.jpexs.decompiler.flash;
 import com.jpexs.decompiler.flash.action.Action;
 import com.jpexs.decompiler.flash.action.ActionList;
 import com.jpexs.decompiler.flash.action.ActionListReader;
+import com.jpexs.decompiler.flash.action.LocalDataArea;
 import com.jpexs.decompiler.flash.action.deobfuscation.ActionDeobfuscator;
 import com.jpexs.decompiler.flash.action.parser.ActionParseException;
 import com.jpexs.decompiler.flash.action.parser.pcode.ASMParser;
 import com.jpexs.decompiler.flash.action.parser.script.ActionScript2Parser;
 import com.jpexs.decompiler.flash.action.swf4.ActionPush;
+import com.jpexs.decompiler.flash.action.swf4.ActionTrace;
 import com.jpexs.decompiler.flash.action.swf5.ActionDefineFunction;
 import com.jpexs.decompiler.flash.action.swf5.ActionWith;
 import com.jpexs.decompiler.flash.action.swf7.ActionDefineFunction2;
@@ -37,10 +39,14 @@ import com.jpexs.helpers.utf8.Utf8Helper;
 import java.io.BufferedInputStream;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -192,6 +198,94 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
         pcode.append("dispatch: Push \"state\"\nGetVariable\nPush 7\nEquals2\nIf selected\n")
                 .append("Jump decoy0\nselected: Push \"external\"\nGetVariable\nTrace\nEnd\n");
         Assert.assertEquals(decompilePCode(pcode.toString()), "var state = 7;\ntrace(external);");
+    }
+
+    private String constantPoolDispatcherBeforeInitialization(int count, boolean savedValue) {
+        return (savedValue ? "Push 42\n" : "") + "Jump setup\n"
+                + "body: Push constant0, 1\nSetVariable\n"
+                + "rowLoop: Push constant0\nGetVariable\nPush " + count + "\nGreater\nNot\nNot\nIf finished\n"
+                + "Push constant1, 1\nSetVariable\n"
+                + "columnLoop: Push constant1\nGetVariable\nPush 20\nGreater\nNot\nNot\nIf nextRow\n"
+                + "Push constant2, constant0\nGetVariable\nStringAdd\nPush constant3\nStringAdd\n"
+                + "Push constant1\nGetVariable\nStringAdd\nPush 0\nSetVariable\n"
+                + "Push constant1, constant1\nGetVariable\nIncrement\nSetVariable\nJump columnLoop\n"
+                + "nextRow: Push constant0, constant0\nGetVariable\nIncrement\nSetVariable\nJump rowLoop\n"
+                + "finished: Push constant4\nTrace\n" + (savedValue ? "Trace\n" : "") + "Jump done\n"
+                + "setup: Push true, false, false, true\n"
+                + "dispatch: If nextPool\nConstantPool \"row\", \"column\", \"slot\", \"-\", \"payload\"\n"
+                + "nextPool: If selected\nConstantPool \"decoy0\", \"decoy1\", \"decoy2\", \"decoy3\"\n"
+                + "selected: If selectedBody\nPush true, false\nJump dispatch\nselectedBody: Jump body\n"
+                + "done: End\n";
+    }
+
+    @Test
+    public void testConstantPoolDispatcherBeforeGridInitialization() throws Exception {
+        String pcode = new String(Files.readAllBytes(Paths.get("testdata/as2/deobfuscation/constant_pool_grid.pcode")), StandardCharsets.UTF_8);
+        String result = decompilePCode(pcode);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertEquals(result.split("while\\(", -1).length - 1, 2, result);
+        Assert.assertTrue(result.contains("_root.active = 1;"), result);
+        Assert.assertTrue(result.contains("_root.refresh();"), result);
+    }
+
+    private Map<String, Object> executeInitialization(List<Action> actions) {
+        Action.setActionsAddresses(actions, 0);
+        LocalDataArea local = new LocalDataArea(null);
+        List<Object> traces = new ArrayList<>();
+        int steps = 0;
+        for (int ip = 0; ip < actions.size();) {
+            Assert.assertTrue(++steps < 50000, "Initialization did not terminate");
+            Action action = actions.get(ip);
+            if (action.isExit()) {
+                break;
+            }
+            local.jump = null;
+            if (action instanceof ActionTrace) {
+                traces.add(local.pop());
+            } else {
+                Assert.assertTrue(action.execute(local), action.toString());
+            }
+            ip = local.jump == null ? ip + 1 : Action.adr2ip(actions, local.jump);
+        }
+        Assert.assertTrue(local.stack.isEmpty(), "Initialization left values on the stack");
+        Map<String, Object> result = new HashMap<>(local.localVariables);
+        result.put("traces", traces);
+        return result;
+    }
+
+    @DataProvider(name = "initializationAfterConstantPoolDispatcher")
+    public Object[][] initializationAfterConstantPoolDispatcher() {
+        return new Object[][]{{20, false}, {50, false}, {20, true}, {50, true}};
+    }
+
+    @Test(dataProvider = "initializationAfterConstantPoolDispatcher")
+    public void testStackOnlyPrefixSurvivesExpensiveInitialization(int count, boolean savedValue) throws Exception {
+        int previousLimit = Configuration.as12DeobfuscatorExecutionLimit.get();
+        Configuration.as12DeobfuscatorExecutionLimit.set(200);
+        try {
+            assertStackOnlyPrefixSurvivesInitialization(count, savedValue);
+        } finally {
+            Configuration.as12DeobfuscatorExecutionLimit.set(previousLimit);
+        }
+    }
+
+    private void assertStackOnlyPrefixSurvivesInitialization(int count, boolean savedValue) throws Exception {
+        String pcode = constantPoolDispatcherBeforeInitialization(count, savedValue);
+        ActionList original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        Map<String, Object> expected = executeInitialization(original);
+        Assert.assertEquals(expected.get("traces"), savedValue ? Arrays.asList("payload", 42L) : Arrays.asList("payload"));
+        ActionList cleaned = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        new ActionDeobfuscator().actionListParsed(cleaned, swf);
+        Assert.assertEquals(executeInitialization(cleaned), expected);
+        for (Action action : cleaned) {
+            if (action instanceof ActionPush) {
+                Assert.assertFalse(((ActionPush) action).values.stream().anyMatch(value -> value instanceof Boolean),
+                        "Opaque constant dispatcher was not removed");
+            }
+        }
+        if (!savedValue) {
+            Assert.assertFalse(decompilePCode(pcode).contains("§§"));
+        }
     }
 
     @Test
