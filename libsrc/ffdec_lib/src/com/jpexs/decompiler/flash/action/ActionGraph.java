@@ -1237,7 +1237,7 @@ public class ActionGraph extends Graph {
         //ags.getVariables()
         ActionGraphSource ags = (ActionGraphSource) code;
         for (String varName : ags.getVariables().keySet()) {
-            if (varName.matches("^__register.*")) {
+            if (varName.startsWith("__register")) {
                 GraphTargetItem varValue = ags.getVariables().get(varName);
                 if (varValue instanceof TemporaryRegister) {
                     TemporaryRegister tempReg = (TemporaryRegister) varValue;

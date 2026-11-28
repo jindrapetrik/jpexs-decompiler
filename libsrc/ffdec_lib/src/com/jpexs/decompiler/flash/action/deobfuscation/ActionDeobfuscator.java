@@ -360,7 +360,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         ActionItem entry = iterator.next();
         executeActions(entry, localData, getConstantPool(actions), result, fakeFunctions, true, true);
         if (result.item != null && result.resultValue == null) {
-            replaceExecutionResult(actions, iterator, entry, result);
+            replaceExecutionResult(actions, iterator, entry, result, false);
         }
     }
 
@@ -408,7 +408,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             executeActions(actionItem, localData, cPool, result, fakeFunctions, useVariables, first);
 
             if (result.item != null && result.resultValue == null) {
-                ret |= replaceExecutionResult(actions, iterator, actionItem, result);
+                ret |= replaceExecutionResult(actions, iterator, actionItem, result, true);
             }
 
             first = false;
@@ -418,15 +418,15 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         return ret;
     }
 
-    private boolean replaceExecutionResult(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result) throws InterruptedException {
-        if (replaceExecutionResultCandidate(actions, iterator, actionItem, result)) {
+    private boolean replaceExecutionResult(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result, boolean allActionsReachable) throws InterruptedException {
+        if (replaceExecutionResultCandidate(actions, iterator, actionItem, result, allActionsReachable)) {
             return true;
         }
         return result.stackOnlyResult != null
-                && replaceExecutionResultCandidate(actions, iterator, actionItem, result.stackOnlyResult);
+                && replaceExecutionResultCandidate(actions, iterator, actionItem, result.stackOnlyResult, allActionsReachable);
     }
 
-    private boolean replaceExecutionResultCandidate(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result) throws InterruptedException {
+    private boolean replaceExecutionResultCandidate(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result, boolean allActionsReachable) throws InterruptedException {
         // Count each literal as at least one instruction before constructing the replacement.
         int minReplacementCount = 1 + result.stack.size() + 3 * result.variables.size();
         if (result.constantPool != null) {
@@ -461,7 +461,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             return false;
         }
         if (newInstructionCount >= result.minSkippedInstructions
-                && newInstructionCount >= actions.getUnreachableActionCount(actionItem, result.item)) {
+                && newInstructionCount >= actions.getUnreachableActionCount(actionItem, result.item, allActionsReachable)) {
             return false;
         }
 

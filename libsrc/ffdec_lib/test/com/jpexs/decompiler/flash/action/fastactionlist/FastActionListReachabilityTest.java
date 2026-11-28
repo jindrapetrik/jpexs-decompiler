@@ -122,4 +122,35 @@ public class FastActionListReachabilityTest {
         list.removeUnreachableActions();
         Assert.assertEquals(list.size(), 1);
     }
+
+    @DataProvider(name = "shortcutGraphs")
+    public Object[][] shortcutGraphs() {
+        return new Object[][]{
+            {"Push 1, 2\nAdd\nPush 3\nMultiply\nTrace\nEnd\n"},
+            {"Jump first\nfirst: Jump second\nsecond: Jump done\ndone: End\n"},
+            {"Push true\nIf shared\nJump first\nfirst: Jump shared\nshared: Jump done\ndone: End\n"},
+            {"first: Jump second\nsecond: Jump first\n"},
+            {"Push true\nIf shared\nPush 1\nshared: Push 2\nAdd\nTrace\nEnd\n"},
+            {"loop: Push true\nIf exit\nPush 1\nPop\nJump loop\nexit: End\n"},
+            {"DefineFunction \"f\", 0 {\nPush 1\nPush 2\nAdd\nReturn\n}\nPush 3\nTrace\nEnd\n"},
+            {"With {\nPush 1\nPush 2\nAdd\nTrace\n}\nPush 3\nTrace\nEnd\n"},
+            {"Try \"e\" {\nPush 1\nTrace\nJump done\n}\nCatch {\nPush 2\nTrace\nJump done\n}\n"
+                + "Finally {\nPush 3\nTrace\n}\ndone: End\n"}
+        };
+    }
+
+    @Test(dataProvider = "shortcutGraphs")
+    public void testLinearShortcutMatchesFullReachability(String pcode) throws Exception {
+        FastActionList list = parse(pcode);
+        list.expandPushes();
+        list.removeUnreachableActions();
+        List<ActionItem> items = snapshot(list);
+        for (ActionItem source : items) {
+            for (ActionItem target : items) {
+                Assert.assertEquals(list.getUnreachableActionCount(source, target, true),
+                        list.getUnreachableActionCount(source, target),
+                        "Shortcut differs for " + source.action + " -> " + target.action);
+            }
+        }
+    }
 }
