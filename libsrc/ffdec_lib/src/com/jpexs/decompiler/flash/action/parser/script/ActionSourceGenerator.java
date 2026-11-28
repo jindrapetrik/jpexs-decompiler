@@ -932,16 +932,6 @@ public class ActionSourceGenerator implements SourceGenerator {
         return ret;
     }
 
-    @Override
-    public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, FalseItem item) throws CompilationException {
-        return GraphTargetItem.toSourceMerge(localData, this, new ActionPush(Boolean.FALSE, charset));
-    }
-
-    @Override
-    public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, TrueItem item) throws CompilationException {
-        return GraphTargetItem.toSourceMerge(localData, this, new ActionPush(Boolean.TRUE, charset));
-    }
-
     private List<GraphSourceItem> generateShortCircuitLeftSide(SourceGeneratorLocalData localData, GraphTargetItem leftSide) throws CompilationException {
         List<GraphSourceItem> ret = new ArrayList<>(generateToActionList(localData, leftSide));
         if (swfVersion == 4) {
@@ -953,6 +943,16 @@ public class ActionSourceGenerator implements SourceGenerator {
         }
         return ret;
     }
+    
+    @Override
+    public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, FalseItem item) throws CompilationException {
+        return GraphTargetItem.toSourceMerge(localData, this, new ActionPush(Boolean.FALSE, charset));
+    }
+
+    @Override
+    public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, TrueItem item) throws CompilationException {
+        return GraphTargetItem.toSourceMerge(localData, this, new ActionPush(Boolean.TRUE, charset));
+    }   
 
     @Override
     public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, AndItem item) throws CompilationException {
