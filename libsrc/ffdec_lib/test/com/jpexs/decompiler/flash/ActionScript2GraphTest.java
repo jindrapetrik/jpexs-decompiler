@@ -405,6 +405,31 @@ public class ActionScript2GraphTest {
         Assert.assertFalse(result.contains("§§"), result);
     }
 
+    @DataProvider(name = "sharedFunctionExits")
+    public Object[][] sharedFunctionExits() {
+        return new Object[][]{{false, false}, {false, true}, {true, false}, {true, true}};
+    }
+
+    @Test(dataProvider = "sharedFunctionExits")
+    public void testBackwardJumpIntoAnotherFunctionKeepsSharedExit(boolean function2, boolean conditional) throws Exception {
+        String definition = function2
+                ? "DefineFunction2 \"%s\", 0, 1, false, false, false, false, false, false, false, false, false {\n"
+                : "DefineFunction \"%s\", 0 {\n";
+        String pcode = String.format(definition, "first") + "Jump body\nshared: Stop\n"
+                + (conditional ? "Push \"flag\"\nGetVariable\nIf done\nPush undefined\nReturn\n" : "Jump done\n")
+                + "body: Push \"first\"\nTrace\n}\n"
+                + String.format(definition, "second")
+                + "Push \"enabled\"\nGetVariable\nNot\nIf shared\nPush \"second\"\nTrace\n}\ndone: End\n";
+        SWF swf = new SWF();
+        List<Action> original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        String plain = decompile(swf, new DoActionTag(swf), original, 0);
+        String deobfuscated = decompile(swf, new DoActionTag(swf), original, 1);
+        Assert.assertFalse(plain.contains("§§"), plain);
+        Assert.assertEquals(deobfuscated, plain);
+        Assert.assertTrue(deobfuscated.contains("stop();"), deobfuscated);
+        Assert.assertEquals(deobfuscated.split("function ", -1).length - 1, 2, deobfuscated);
+    }
+
     @Test(dataProvider = "overlappingFunctionTails")
     public void testOverlappingDeadActionKeepsFunctionAssignment(boolean function2) throws Exception {
         SWF swf = new SWF();

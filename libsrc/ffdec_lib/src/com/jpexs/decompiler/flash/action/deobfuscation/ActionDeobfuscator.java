@@ -133,26 +133,23 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         removeObfuscationInFlowOrder(fastActions, fakeFunctions);
         boolean changed = true;
         boolean useVariables = false;
+        // Keep the original jump targets even beyond a function's declared
+        // end. Its body may also be entered from a different function, whose
+        // execution range has a different end.
         while (changed) {
             while (changed) {
-                while (changed) {
-                    changed = removeGetTimes(fastActions);
-                    changed |= removeObfuscationIfs(fastActions, fakeFunctions, useVariables);
-                    actions.setActions(fastActions.toActionList());
-                    changed |= ActionListReader.fixConstantPools(null, actions);
-                    if (!changed && !useVariables) {
-                        useVariables = true;
-                        changed = true;
-                    }
-                }
-                if (Configuration.deobfuscateAs12RemoveInvalidNamesAssignments.get()) {
-                    changed = removeObfuscatedUnusedVariables(fastActions);
-                    actions.setActions(fastActions.toActionList());
+                changed = removeGetTimes(fastActions);
+                changed |= removeObfuscationIfs(fastActions, fakeFunctions, useVariables);
+                actions.setActions(fastActions.toActionList());
+                changed |= ActionListReader.fixConstantPools(null, actions);
+                if (!changed && !useVariables) {
+                    useVariables = true;
+                    changed = true;
                 }
             }
-            changed = updateJumpsAfterFunction(fastActions);
-            if (changed) {
-                useVariables = false;
+            if (Configuration.deobfuscateAs12RemoveInvalidNamesAssignments.get()) {
+                changed = removeObfuscatedUnusedVariables(fastActions);
+                actions.setActions(fastActions.toActionList());
             }
         }
     }
@@ -185,60 +182,6 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                 break;
             }
         }
-    }
-
-    private static boolean updateJumpsAfterFunction(FastActionList list) {
-        Stack<ActionItem> functionEnds = new Stack<>();
-        boolean changed = false;
-        FastActionListIterator iterator = list.iterator();
-        while (iterator.hasNext()) {
-            ActionItem ai = iterator.next();
-            Action a = ai.action;
-            ActionItem currentFunctionEnd = null;
-
-            while (!functionEnds.isEmpty()) {
-                currentFunctionEnd = functionEnds.peek();
-
-                if (a.getAddress() >= currentFunctionEnd.action.getAddress()) {
-                    functionEnds.pop();
-                    currentFunctionEnd = null;
-                } else {
-                    break;
-                }
-            }
-            if (a instanceof ActionDefineFunction) {
-                //ActionDefineFunction f = (ActionDefineFunction) a;
-                functionEnds.push(ai.getContainerLastActions().get(0).next);
-            }
-            if (a instanceof ActionDefineFunction2) {
-                //ActionDefineFunction2 f = (ActionDefineFunction2) a;               
-                functionEnds.push(ai.getContainerLastActions().get(0).next);
-            }
-            ai.getContainerLastActions();
-            if (currentFunctionEnd != null) {
-                if (a instanceof ActionJump) {
-                    ActionJump jump = (ActionJump) a;
-                    long targetAddress = jump.getTargetAddress();
-                    if (targetAddress > currentFunctionEnd.action.getAddress()) {
-                        //System.err.println("Jump after function at " + Helper.formatAddress(a.getFileOffset()));                        
-                        //jump.setJumpOffset((int) (currentMaxAddress - (jump.getAddress() + jump.getBytesLength())));
-                        ai.setJumpTarget(currentFunctionEnd);
-                        changed = true;
-                    }
-                }
-                if (a instanceof ActionIf) {
-                    ActionIf aIf = (ActionIf) a;
-                    long targetAddress = aIf.getTargetAddress();
-                    if (targetAddress > currentFunctionEnd.action.getAddress()) {
-                        //System.err.println("Jump after function at " + Helper.formatAddress(a.getFileOffset()));
-                        //aIf.setJumpOffset((int) (currentMaxAddress - (aIf.getAddress() + aIf.getBytesLength())));
-                        ai.setJumpTarget(currentFunctionEnd);
-                        changed = true;
-                    }
-                }
-            }
-        }
-        return changed;
     }
 
     private boolean removeGetTimes(FastActionList actions) throws InterruptedException {
