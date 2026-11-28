@@ -2870,6 +2870,17 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
     }
 
     @Test
+    public void testWildcardVectorElementProperty() throws Exception {
+        String result = recompileSource("package { public class Test {"
+                + "public static function test(items:Vector.<*>, index:int, key:String):* {"
+                + "return items[index][key]; } } }");
+        Assert.assertFalse(result.contains("Decompilation error"), result);
+        Assert.assertFalse(result.contains("\u00a7\u00a7"), result);
+        assertTrue(result.contains("items:Vector.<*>"), result);
+        assertTrue(result.contains("return items[index][key];"), result);
+    }
+
+    @Test
     public void testScriptInitializerImports() throws Exception {
         //top-level code after the package block, with no other trait outside
         //the package, lost the import of a name from another package
