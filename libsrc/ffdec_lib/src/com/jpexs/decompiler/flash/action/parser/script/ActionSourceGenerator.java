@@ -942,11 +942,21 @@ public class ActionSourceGenerator implements SourceGenerator {
         return GraphTargetItem.toSourceMerge(localData, this, new ActionPush(Boolean.TRUE, charset));
     }
 
+    private List<GraphSourceItem> generateShortCircuitLeftSide(SourceGeneratorLocalData localData, GraphTargetItem leftSide) throws CompilationException {
+        List<GraphSourceItem> ret = new ArrayList<>(generateToActionList(localData, leftSide));
+        if (swfVersion == 4) {
+            // PushDuplicate was introduced in SWF 5. Generate a separate copy
+            // so that the two sequences have independent action addresses.
+            ret.addAll(generateToActionList(localData, leftSide));
+        } else {
+            ret.add(new ActionPushDuplicate());
+        }
+        return ret;
+    }
+
     @Override
     public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, AndItem item) throws CompilationException {
-        List<GraphSourceItem> ret = new ArrayList<>();
-        ret.addAll(generateToActionList(localData, item.leftSide));
-        ret.add(new ActionPushDuplicate());
+        List<GraphSourceItem> ret = generateShortCircuitLeftSide(localData, item.leftSide);
         ret.add(new ActionNot());
         List<Action> andExpr = generateToActionList(localData, item.rightSide);
         andExpr.add(0, new ActionPop());
@@ -959,9 +969,7 @@ public class ActionSourceGenerator implements SourceGenerator {
 
     @Override
     public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, OrItem item) throws CompilationException {
-        List<GraphSourceItem> ret = new ArrayList<>();
-        ret.addAll(generateToActionList(localData, item.leftSide));
-        ret.add(new ActionPushDuplicate());
+        List<GraphSourceItem> ret = generateShortCircuitLeftSide(localData, item.leftSide);
         List<Action> orExpr = generateToActionList(localData, item.rightSide);
         orExpr.add(0, new ActionPop());
         int orExprLen = Action.actionsToBytes(orExpr, false, swfVersion).length;
