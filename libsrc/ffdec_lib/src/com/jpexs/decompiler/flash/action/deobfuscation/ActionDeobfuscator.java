@@ -30,6 +30,7 @@ import com.jpexs.decompiler.flash.action.fastactionlist.ActionItem;
 import com.jpexs.decompiler.flash.action.fastactionlist.FastActionList;
 import com.jpexs.decompiler.flash.action.fastactionlist.FastActionListIterator;
 import com.jpexs.decompiler.flash.action.special.ActionEnd;
+import com.jpexs.decompiler.flash.action.special.ActionStore;
 import com.jpexs.decompiler.flash.action.swf4.ActionAdd;
 import com.jpexs.decompiler.flash.action.swf4.ActionAnd;
 import com.jpexs.decompiler.flash.action.swf4.ActionAsciiToChar;
@@ -90,11 +91,14 @@ import com.jpexs.decompiler.flash.ecma.EcmaScript;
 import com.jpexs.decompiler.flash.helpers.SWFDecompilerAdapter;
 import com.jpexs.decompiler.flash.helpers.collections.FixItemCounterStack;
 import com.jpexs.decompiler.graph.GraphTargetItem;
+import com.jpexs.decompiler.graph.GraphSourceItemContainer;
 import com.jpexs.decompiler.graph.model.FalseItem;
 import com.jpexs.decompiler.graph.model.PushItem;
 import com.jpexs.helpers.CancellableWorker;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -126,6 +130,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         fastActions.expandPushes();
         Map<String, Object> fakeFunctions = getFakeFunctionResults(fastActions);
         removeObfuscationAtEntry(fastActions, fakeFunctions);
+        removeObfuscationInFlowOrder(fastActions, fakeFunctions);
         boolean changed = true;
         boolean useVariables = false;
         while (changed) {
@@ -364,6 +369,74 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         }
     }
 
+    /**
+     * Prefer reachable paths from the entry over the physical instruction
+     * order. An opaque branch after a real operation can otherwise keep large
+     * blocks of decoy instructions alive during the general passes.
+     */
+    private void removeObfuscationInFlowOrder(FastActionList actions, Map<String, Object> fakeFunctions) throws InterruptedException {
+        actions.removeUnreachableActions();
+        Set<ActionItem> visited = new HashSet<>();
+        Deque<ActionItem> pending = new ArrayDeque<>();
+        if (!actions.isEmpty()) {
+            pending.add(actions.first());
+        }
+        ActionConstantPool pool = getConstantPool(actions);
+        LocalDataArea localData = new LocalDataArea(new Stage(null), true);
+        localData.stack = new FixItemCounterStack();
+        ExecutionResult result = new ExecutionResult();
+        while (!pending.isEmpty()) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            ActionItem item = pending.removeLast();
+            if (!visited.add(item)) {
+                continue;
+            }
+            localData.clear();
+            // Real operations may change variables or consume stack values.
+            // Only fold a new, self-contained constant prefix after them.
+            localData.checkStackSize = true;
+            result.clear();
+            ActionItem stoppedAt = executeActions(item, localData, pool, result, fakeFunctions, false, false);
+            if (result.item != null && result.resultValue == null) {
+                FastActionListIterator iterator = actions.iterator();
+                iterator.next();
+                iterator.setCurrent(item.next);
+                if (replaceExecutionResult(actions, iterator, item, result, true)) {
+                    visited.clear();
+                    pending.clear();
+                    pending.add(actions.first());
+                    pool = getConstantPool(actions);
+                    continue;
+                }
+            }
+            if (stoppedAt != item) {
+                // Do not simulate every suffix of a long literal prefix again.
+                if (stoppedAt != null) {
+                    pending.add(stoppedAt);
+                }
+                continue;
+            }
+            Action action = item.action;
+            if (action.isExit() || action instanceof GraphSourceItemContainer || action instanceof ActionStore) {
+                continue;
+            }
+            if (action instanceof ActionJump || action instanceof ActionIf) {
+                if (item.getJumpTarget() != null) {
+                    pending.add(item.getJumpTarget());
+                }
+                // A real condition is unknown here: visit both successors
+                // without assuming its result or carrying its operand stack.
+                if (action instanceof ActionIf) {
+                    pending.add(item.next);
+                }
+            } else if (!action.isBranch() && !action.isJump()) {
+                pending.add(item.next);
+            }
+        }
+    }
+
     private boolean removeObfuscationIfs(FastActionList actions, Map<String, Object> fakeFunctions, boolean useVariables) throws InterruptedException {
         if (actions.isEmpty()) {
             return false;
@@ -419,6 +492,10 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
     }
 
     private boolean replaceExecutionResult(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result, boolean allActionsReachable) throws InterruptedException {
+        if (result.trailingResult != null
+                && replaceExecutionResultCandidate(actions, iterator, actionItem, result.trailingResult, allActionsReachable)) {
+            return true;
+        }
         if (replaceExecutionResultCandidate(actions, iterator, actionItem, result, allActionsReachable)) {
             return true;
         }
@@ -693,11 +770,12 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
      * @param fakeFunctions Fake functions
      * @param useVariables Use variables
      * @param startsAtScriptEntry Whether execution starts at the script entry
+     * @return First action not executed, or the final action when execution ends
      * @throws InterruptedException On interrupt
      */
-    private void executeActions(ActionItem item, LocalDataArea localData, ActionConstantPool constantPool, ExecutionResult result, Map<String, Object> fakeFunctions, boolean useVariables, boolean startsAtScriptEntry) throws InterruptedException {
+    private ActionItem executeActions(ActionItem item, LocalDataArea localData, ActionConstantPool constantPool, ExecutionResult result, Map<String, Object> fakeFunctions, boolean useVariables, boolean startsAtScriptEntry) throws InterruptedException {
         if (item.action.isExit()) {
-            return;
+            return item;
         }
 
         // Push metadata may still refer to a discarded obfuscation pool.
@@ -730,7 +808,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                             || (value instanceof ConstantIndex && (localData.constantPool == null
                             || ((ConstantIndex) value).index >= localData.constantPool.size()))) {
                         // An unresolved index is not a literal "constantN" string.
-                        return;
+                        return item;
                     }
                 }
             }
@@ -800,6 +878,22 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                     || action instanceof ActionInitObject
                     || action instanceof ActionEnd
                     )) {
+                if (startsAtScriptEntry && jumpFound && !(action instanceof ActionPop) && instructionsProcessed > 0) {
+                    // At the script entry the entire stack is known. Keep
+                    // literal call arguments too, so opaque branches before
+                    // a real operation can be removed in this first pass.
+                    // A Pop can instead separate repeated condition operands.
+                    // Keep the earlier prefix as a fallback: emitting arguments
+                    // can require duplicating an object shared with a variable.
+                    ExecutionResult trailing = result;
+                    if (result.item != null) {
+                        trailing = new ExecutionResult();
+                        trailing.defines.addAll(result.defines);
+                        result.trailingResult = trailing;
+                    }
+                    captureExecutionResult(item, localData, trailing, instructionsProcessed, skippedInstructions,
+                            skippedInstructionsUnknown ? Integer.MAX_VALUE : skippedInstructions, lastConstantPool);
+                }
                 break;
             }
 
@@ -896,30 +990,8 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             }
 
             if (isEnd || (stack.allItemsFixed() && (action instanceof ActionPop || action instanceof ActionIf || (jumpFound && action instanceof ActionJump) || action instanceof ActionSetVariable))) {
-                if (result.item != null && result.variables.isEmpty() && !localData.localVariables.isEmpty()) {
-                    // Keep the last stack-only prefix. Evaluating the real code
-                    // after an opaque branch can accumulate so many assignments
-                    // that replacing the full result would grow the script.
-                    result.stackOnlyResult = new ExecutionResult();
-                    result.stackOnlyResult.item = result.item;
-                    result.stackOnlyResult.instructionsProcessed = result.instructionsProcessed;
-                    result.stackOnlyResult.minSkippedInstructions = result.minSkippedInstructions;
-                    result.stackOnlyResult.maxSkippedInstructions = result.maxSkippedInstructions;
-                    result.stackOnlyResult.constantPool = result.constantPool;
-                    result.stackOnlyResult.stack.addAll(result.stack);
-                }
-                result.item = item;
-                result.instructionsProcessed = instructionsProcessed;
-                result.minSkippedInstructions = skippedInstructions;
-                result.maxSkippedInstructions = skippedInstructionsUnknown ? Integer.MAX_VALUE : skippedInstructions;
-                result.constantPool = lastConstantPool;
-                result.variables.clear();
-                for (String variableName : localData.localVariables.keySet()) {
-                    Object value = localData.localVariables.get(variableName);
-                    result.variables.put(variableName, value);
-                }
-                result.stack.clear();
-                result.stack.addAll(stack);
+                captureExecutionResult(item, localData, result, instructionsProcessed, skippedInstructions,
+                        skippedInstructionsUnknown ? Integer.MAX_VALUE : skippedInstructions, lastConstantPool);
 
                 if (isEnd) {
                     break;
@@ -940,6 +1012,31 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                 jumpFound = true;
             }
         }
+        return item;
+    }
+
+    private void captureExecutionResult(ActionItem item, LocalDataArea localData, ExecutionResult result,
+            int instructionsProcessed, int minSkippedInstructions, int maxSkippedInstructions, ActionConstantPool constantPool) {
+        if (result.item != null && result.variables.isEmpty() && !localData.localVariables.isEmpty()) {
+            // Keep the last stack-only prefix if emitting the later assignments
+            // would make the replacement larger than the original code.
+            result.stackOnlyResult = new ExecutionResult();
+            result.stackOnlyResult.item = result.item;
+            result.stackOnlyResult.instructionsProcessed = result.instructionsProcessed;
+            result.stackOnlyResult.minSkippedInstructions = result.minSkippedInstructions;
+            result.stackOnlyResult.maxSkippedInstructions = result.maxSkippedInstructions;
+            result.stackOnlyResult.constantPool = result.constantPool;
+            result.stackOnlyResult.stack.addAll(result.stack);
+        }
+        result.item = item;
+        result.instructionsProcessed = instructionsProcessed;
+        result.minSkippedInstructions = minSkippedInstructions;
+        result.maxSkippedInstructions = maxSkippedInstructions;
+        result.constantPool = constantPool;
+        result.variables.clear();
+        result.variables.putAll(localData.localVariables);
+        result.stack.clear();
+        result.stack.addAll(localData.stack);
     }
 
     @Override
@@ -974,6 +1071,8 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
 
         public ExecutionResult stackOnlyResult;
 
+        public ExecutionResult trailingResult;
+
         public void clear() {
             item = null;
             instructionsProcessed = 0;
@@ -985,6 +1084,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             variables.clear();
             defines.clear();
             stackOnlyResult = null;
+            trailingResult = null;
         }
     }
 }

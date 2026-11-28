@@ -26,7 +26,11 @@ import com.jpexs.decompiler.flash.action.special.ActionStore;
 import com.jpexs.decompiler.flash.action.swf4.ActionIf;
 import com.jpexs.decompiler.flash.action.swf4.ActionJump;
 import com.jpexs.decompiler.flash.action.swf4.ActionPush;
+import com.jpexs.decompiler.flash.action.swf4.ActionNot;
+import com.jpexs.decompiler.flash.action.swf4.ActionPop;
 import com.jpexs.decompiler.flash.action.swf5.ActionConstantPool;
+import com.jpexs.decompiler.flash.action.swf5.ActionPushDuplicate;
+import com.jpexs.decompiler.flash.action.swf5.ActionStackSwap;
 import com.jpexs.decompiler.flash.action.swf7.ActionTry;
 import com.jpexs.decompiler.flash.configuration.Configuration;
 import com.jpexs.decompiler.flash.helpers.SWFDecompilerPlugin;
@@ -129,10 +133,20 @@ public class ActionListReader {
         // actionMap and nextOffsets should contain exactly the same keys
         Map<Long, Action> actionMap = new TreeMap<>();
         Map<Long, Long> nextOffsets = new HashMap<>();
+        BooleanReadContext booleanContext = deobfuscationMode == 1 ? new BooleanReadContext() : null;
         Action entryAction = readActionListAtPos(listeners, null,
                 sis, actionMap, nextOffsets,
                 ip, 0, endIp, path, false, new ArrayList<>(),
-                sis.getCharset(), null);
+                sis.getCharset(), null, booleanContext);
+        if (booleanContext != null && booleanContext.unsupportedControlFlow) {
+            // Frame-loading guards and profile-specific skipping instructions
+            // need their implicit successors. Keep the original reader for them.
+            actionMap.clear();
+            nextOffsets.clear();
+            entryAction = readActionListAtPos(listeners, null,
+                    sis, actionMap, nextOffsets, ip, 0, endIp, path, false,
+                    new ArrayList<>(), sis.getCharset(), null, null);
+        }
 
         if (actionMap.isEmpty()) {
             return new ActionList(sis.getCharset(), version);
@@ -260,7 +274,7 @@ public class ActionListReader {
         readActionListAtPos(new ArrayList<>(), null,
                 sis, actionMap, nextOffsets,
                 startIp, startIp, endIp + 1, "", false, new ArrayList<>(),
-                sis.getCharset(), null);
+                sis.getCharset(), null, null);
 
         return new ArrayList<>(actionMap.values());
     }
@@ -471,21 +485,6 @@ public class ActionListReader {
     }
 
     /**
-     * Replaces jump targets.
-     *
-     * @param jumps Jumps - map of jumpAction to targetAction
-     * @param oldTarget Old target
-     * @param newTarget New target
-     */
-    private static void replaceJumpTargets(Map<Action, Action> jumps, Action oldTarget, Action newTarget) {
-        for (Action a : jumps.keySet()) {
-            if (jumps.get(a) == oldTarget) {
-                jumps.put(a, newTarget);
-            }
-        }
-    }
-
-    /**
      * Replaces container last actions.
      *
      * @param containerLastActions Container last actions
@@ -517,17 +516,36 @@ public class ActionListReader {
             return;
         }
 
-        for (int i = 0; i < actions.size(); i++) {
+        Map<Action, Action> replacedEnds = new HashMap<>();
+        for (int i = 0; i + 1 < actions.size(); i++) {
             Action a = actions.get(i);
-            if ((i != actions.size() - 1) && (a instanceof ActionEnd)) {
+            if (a instanceof ActionEnd) {
                 ActionJump aJump = new ActionDeobfuscateJump(0, charset);
-                aJump.setJumpOffset((int) (endAddress - a.getAddress() - aJump.getTotalActionLength()));
                 aJump.setAddress(a.getAddress());
-                replaceJumpTargets(jumps, a, aJump);
-                replaceContainerLastActions(containerLastActions, a, aJump);
-                a = aJump;
-                actions.set(i, a);
-            } else if (a instanceof ActionIf) {
+                actions.set(i, aJump);
+                replacedEnds.put(a, aJump);
+            }
+        }
+        if (!replacedEnds.isEmpty()) {
+            // Obfuscated input may contain thousands of End actions. Rewrite
+            // references once, rather than scanning every jump for each End.
+            for (Map.Entry<Action, Action> jump : jumps.entrySet()) {
+                Action replacement = replacedEnds.get(jump.getValue());
+                if (replacement != null) {
+                    jump.setValue(replacement);
+                }
+            }
+            for (List<Action> lastActions : containerLastActions.values()) {
+                for (int i = 0; i < lastActions.size(); i++) {
+                    Action replacement = replacedEnds.get(lastActions.get(i));
+                    if (replacement != null) {
+                        lastActions.set(i, replacement);
+                    }
+                }
+            }
+        }
+        for (Action a : actions) {
+            if (a instanceof ActionIf) {
                 ActionIf aIf = (ActionIf) a;
                 Action target = jumps.get(a);
                 long offset;
@@ -792,6 +810,83 @@ public class ActionListReader {
         return true;
     }
 
+    /** A queued instruction entry and its known boolean stack suffix. */
+    private static class PendingRead {
+
+        final long address;
+        final List<Boolean> stack;
+
+        PendingRead(long address, List<Boolean> stack) {
+            this.address = address;
+            this.stack = stack == null ? null : new ArrayList<>(stack);
+        }
+    }
+
+    /** A bounded known suffix above an otherwise unknown operand stack. */
+    private static class BooleanReadContext {
+
+        final Map<Long, List<Boolean>> inputs = new HashMap<>();
+        Queue<PendingRead> rootQueue;
+        boolean unsupportedControlFlow;
+
+        List<Boolean> merge(long address, List<Boolean> stack) {
+            List<Boolean> previous = inputs.get(address);
+            if (previous == null) {
+                inputs.put(address, new ArrayList<>(stack));
+                return stack;
+            }
+            int size = Math.min(previous.size(), stack.size());
+            // Another entry can invalidate a previously constant condition.
+            // Revisit the instruction whenever its input becomes less precise.
+            List<Boolean> merged = new ArrayList<>(size);
+            for (int i = size; i > 0; i--) {
+                Boolean oldValue = previous.get(previous.size() - i);
+                Boolean newValue = stack.get(stack.size() - i);
+                merged.add(oldValue != null && oldValue.equals(newValue) ? oldValue : null);
+            }
+            if (merged.equals(previous)) {
+                return null;
+            }
+            inputs.put(address, new ArrayList<>(merged));
+            return merged;
+        }
+    }
+
+    private static Boolean popReadBoolean(List<Boolean> stack) {
+        return stack.isEmpty() ? null : stack.remove(stack.size() - 1);
+    }
+
+    private static void pushReadBoolean(List<Boolean> stack, Boolean value) {
+        // A dropped prefix remains unknown. Bounding the suffix also ensures
+        // that loops which keep pushing values reach a fixed point.
+        if (stack.size() == 16) {
+            stack.remove(0);
+        }
+        stack.add(value);
+    }
+
+    private static void updateReadBooleans(Action action, List<Boolean> stack) {
+        if (action instanceof ActionPush) {
+            for (Object value : ((ActionPush) action).values) {
+                pushReadBoolean(stack, value instanceof Boolean ? (Boolean) value : null);
+            }
+        } else if (action instanceof ActionNot) {
+            Boolean value = popReadBoolean(stack);
+            pushReadBoolean(stack, value == null ? null : !value);
+        } else if (action instanceof ActionPop) {
+            popReadBoolean(stack);
+        } else if (action instanceof ActionPushDuplicate) {
+            pushReadBoolean(stack, stack.isEmpty() ? null : stack.get(stack.size() - 1));
+        } else if (action instanceof ActionStackSwap && stack.size() >= 2) {
+            int top = stack.size() - 1;
+            Boolean value = stack.get(top);
+            stack.set(top, stack.get(top - 1));
+            stack.set(top - 1, value);
+        } else if (!(action instanceof ActionIf) && !(action instanceof ActionJump) && !(action instanceof ActionConstantPool)) {
+            stack.clear();
+        }
+    }
+
     /**
      * Reads action list at the specified position.
      *
@@ -808,12 +903,14 @@ public class ActionListReader {
      * @param visitedContainers Visited containers
      * @param charset Charset
      * @param outerJumpQueue Targets leaving a try block, to read in its enclosing stream
+     * @param booleanContext Boolean input analysis, or null for an unmodified disassembly
      * @return Action
      * @throws IOException On I/O error
      */
     private static Action readActionListAtPos(List<DisassemblyListener> listeners, ConstantPool cpool,
             SWFInputStream sis, Map<Long, Action> actions, Map<Long, Long> nextOffsets,
-            long ip, long startIp, long endIp, String path, boolean indeterminate, List<Long> visitedContainers, String charset, Queue<Long> outerJumpQueue) throws IOException {
+            long ip, long startIp, long endIp, String path, boolean indeterminate, List<Long> visitedContainers, String charset,
+            Queue<PendingRead> outerJumpQueue, BooleanReadContext booleanContext) throws IOException {
 
         Action entryAction = null;
 
@@ -822,10 +919,15 @@ public class ActionListReader {
         }
         visitedContainers.add(ip);
 
-        Queue<Long> jumpQueue = new LinkedList<>();
-        jumpQueue.add(ip);
+        Queue<PendingRead> jumpQueue = new LinkedList<>();
+        if (booleanContext != null && booleanContext.rootQueue == null) {
+            booleanContext.rootQueue = jumpQueue;
+        }
+        jumpQueue.add(new PendingRead(ip, booleanContext == null ? null : new ArrayList<>()));
         while (!jumpQueue.isEmpty()) {
-            ip = jumpQueue.remove();
+            PendingRead pending = jumpQueue.remove();
+            ip = pending.address;
+            List<Boolean> booleanStack = pending.stack;
             if (ip < startIp) {
                 continue;
             }
@@ -833,33 +935,52 @@ public class ActionListReader {
                 if (outerJumpQueue != null) {
                     // A jump can leave a try/catch range without executing
                     // the remaining bytes of that range.
-                    outerJumpQueue.add(ip);
+                    outerJumpQueue.add(new PendingRead(ip, booleanStack));
+                } else if (booleanContext != null && jumpQueue != booleanContext.rootQueue) {
+                    // A revisit from another container may reveal a successor
+                    // beyond that container. Read it with the outer script's
+                    // limit instead of losing the widened branch.
+                    booleanContext.rootQueue.add(new PendingRead(ip, booleanStack));
                 }
                 continue;
             }
 
             while (endIp == -1 || endIp > ip) {
-                sis.seek((int) ip);
-
-                Action a;
-                if ((a = sis.readAction()) == null) {
-                    break;
+                Action a = actions.get(ip);
+                boolean firstRead = a == null;
+                if (firstRead) {
+                    sis.seek((int) ip);
+                    if ((a = sis.readAction()) == null) {
+                        break;
+                    }
+                    a.fileOffset = ip;
                 }
-                a.fileOffset = ip;
 
-                int actionLengthWithHeader = a.getTotalActionLength();
+                int actionLengthWithHeader = firstRead ? a.getTotalActionLength() : (int) (nextOffsets.get(ip) - ip);
 
                 if (entryAction == null) {
                     entryAction = a;
                 }
 
-                Action existingAction = actions.get(ip);
-                if (existingAction != null) {
+                if (!firstRead && booleanContext == null) {
                     break;
                 }
+                if (booleanContext != null) {
+                    if (a instanceof ActionStore || a instanceof SkipNextAction) {
+                        booleanContext.unsupportedControlFlow = true;
+                        return entryAction;
+                    }
+                    booleanStack = booleanContext.merge(ip, booleanStack);
+                    if (booleanStack == null) {
+                        break;
+                    }
+                    updateReadBooleans(a, booleanStack);
+                }
 
-                actions.put(ip, a);
-                nextOffsets.put(ip, ip + actionLengthWithHeader);
+                if (firstRead) {
+                    actions.put(ip, a);
+                    nextOffsets.put(ip, ip + actionLengthWithHeader);
+                }
 
                 long pos = sis.getPos();
                 long length = pos + sis.available();
@@ -867,23 +988,29 @@ public class ActionListReader {
                     listeners.get(i).progressReading(pos, length);
                 }
 
-                a.setAddress(ip);
+                if (firstRead) {
+                    a.setAddress(ip);
+                }
 
-                if (a instanceof ConstantPoolAwareAction && cpool != null) {
+                if (firstRead && a instanceof ConstantPoolAwareAction && cpool != null) {
                     ((ConstantPoolAwareAction) a).setConstantPool(cpool.constants);
                 } else if (a instanceof ActionConstantPool) {
                     cpool = new ConstantPool(((ActionConstantPool) a).constantPool);
                 } else if (a instanceof ActionIf) {
                     ActionIf aIf = (ActionIf) a;
                     long nIp = ip + actionLengthWithHeader + aIf.getJumpOffset();
-                    if (nIp >= 0) {
-                        jumpQueue.add(nIp);
+                    Boolean condition = booleanContext == null ? null : popReadBoolean(booleanStack);
+                    if (!Boolean.FALSE.equals(condition) && nIp >= 0) {
+                        jumpQueue.add(new PendingRead(nIp, booleanStack));
+                    }
+                    if (Boolean.TRUE.equals(condition)) {
+                        break;
                     }
                 } else if (a instanceof ActionJump) {
                     ActionJump aJump = (ActionJump) a;
                     long nIp = ip + actionLengthWithHeader + aJump.getJumpOffset();
                     if (nIp >= 0) {
-                        jumpQueue.add(nIp);
+                        jumpQueue.add(new PendingRead(nIp, booleanStack));
                     }
                     break;
                 } else if (a instanceof GraphSourceItemContainer) {
@@ -897,7 +1024,10 @@ public class ActionListReader {
                             readActionListAtPos(listeners, cpool,
                                     sis, actions, nextOffsets,
                                     ip2, startIp, endIp2, newPath, indeterminate, visitedContainers,
-                                    charset, a instanceof ActionTry ? jumpQueue : null);
+                                    charset, a instanceof ActionTry ? jumpQueue : null, booleanContext);
+                            if (booleanContext != null && booleanContext.unsupportedControlFlow) {
+                                return entryAction;
+                            }
                             actionLengthWithHeader += size;
                         }
                     }

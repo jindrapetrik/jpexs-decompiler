@@ -21,6 +21,7 @@ import com.jpexs.decompiler.flash.action.ActionList;
 import com.jpexs.decompiler.flash.action.ActionListReader;
 import com.jpexs.decompiler.flash.action.LocalDataArea;
 import com.jpexs.decompiler.flash.action.deobfuscation.ActionDeobfuscator;
+import com.jpexs.decompiler.flash.action.fastactionlist.FastActionList;
 import com.jpexs.decompiler.flash.action.parser.ActionParseException;
 import com.jpexs.decompiler.flash.action.parser.pcode.ASMParser;
 import com.jpexs.decompiler.flash.action.parser.script.ActionScript2Parser;
@@ -44,6 +45,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -198,6 +200,126 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
         pcode.append("dispatch: Push \"state\"\nGetVariable\nPush 7\nEquals2\nIf selected\n")
                 .append("Jump decoy0\nselected: Push \"external\"\nGetVariable\nTrace\nEnd\n");
         Assert.assertEquals(decompilePCode(pcode.toString()), "var state = 7;\ntrace(external);");
+    }
+
+    @DataProvider(name = "entryLiteralArguments")
+    public Object[][] entryLiteralArguments() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "entryLiteralArguments")
+    public void testEntryPassPrunesBranchesBeforeLiteralArgumentsAreConsumed(boolean twoArguments) throws Exception {
+        String pcode = "ConstantPool \"payload\", \"_blank\"\n"
+                + "Push \"state\", 7\nDefineLocal\nPush constant0\n"
+                + (twoArguments ? "Push constant1\n" : "")
+                + "Push false\nIf decoy\nJump call\n"
+                + "decoy: Push \"decoy\"\nTrace\nJump call\n"
+                + "call: " + (twoArguments ? "GetURL2 false, false, 0\n" : "Trace\n") + "End\n";
+        ActionList parsed = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        FastActionList actions = new FastActionList(parsed);
+        actions.expandPushes();
+        // The entry pass must prune the decoy before the general pass scans it.
+        java.lang.reflect.Method entry = ActionDeobfuscator.class.getDeclaredMethod("removeObfuscationAtEntry", FastActionList.class, Map.class);
+        entry.setAccessible(true);
+        entry.invoke(new ActionDeobfuscator(), actions, Collections.emptyMap());
+        ActionList result = actions.toActionList();
+        Assert.assertFalse(result.stream().anyMatch(a -> a instanceof ActionPush
+                && ((ActionPush) a).values.contains("decoy")));
+        HighlightedTextWriter writer = new HighlightedTextWriter(new CodeFormatting(), false);
+        Action.actionsToSource(new HashMap<>(), null, result, "", writer, swf.getCharset());
+        writer.finishHilights();
+        Assert.assertEquals(writer.toString().trim().replace("\r\n", "\n"),
+                "var state = 7;\n" + (twoArguments ? "getURL(\"payload\",\"_blank\");" : "trace(\"payload\");"));
+    }
+
+    @Test(dataProvider = "entryLiteralArguments")
+    public void testEntryPathPrunesOpaqueBranchAfterRealOperation(boolean twoArguments) throws Exception {
+        String pcode = "Jump start\n"
+                + "decoy: Push \"decoy\"\nTrace\nPush \"external\"\nGetVariable\nIf decoy\nJump done\n"
+                + "start: Push \"first\"\n" + (twoArguments ? "Push \"_blank\"\nGetURL2 false, false, 0\n" : "Trace\n")
+                + "Push false\nNot\nNot\nIf decoy\nJump done\n"
+                + "done: Push \"last\"\nTrace\nEnd\n";
+        ActionList parsed = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        FastActionList actions = new FastActionList(parsed);
+        actions.expandPushes();
+        java.lang.reflect.Method entry = ActionDeobfuscator.class.getDeclaredMethod("removeObfuscationInFlowOrder", FastActionList.class, Map.class);
+        entry.setAccessible(true);
+        entry.invoke(new ActionDeobfuscator(), actions, Collections.emptyMap());
+        ActionList result = actions.toActionList();
+        Assert.assertFalse(result.stream().anyMatch(a -> a instanceof ActionPush
+                && ((ActionPush) a).values.contains("decoy")));
+        HighlightedTextWriter writer = new HighlightedTextWriter(new CodeFormatting(), false);
+        Action.actionsToSource(new HashMap<>(), null, result, "", writer, swf.getCharset());
+        writer.finishHilights();
+        Assert.assertEquals(writer.toString().trim().replace("\r\n", "\n"),
+                (twoArguments ? "getURL(\"first\",\"_blank\");" : "trace(\"first\");") + "\ntrace(\"last\");");
+    }
+
+    @Test
+    public void testFlowOrderPassPreservesUnknownBranches() throws Exception {
+        String pcode = "Push \"external\"\nGetVariable\nIf alternate\n"
+                + "Push \"first\"\nTrace\nJump done\n"
+                + "alternate: Push \"second\"\nTrace\ndone: End\n";
+        ActionList parsed = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        byte[] original = Action.actionsToBytes(parsed, true, swf.version);
+        FastActionList actions = new FastActionList(parsed);
+        java.lang.reflect.Method entry = ActionDeobfuscator.class.getDeclaredMethod("removeObfuscationInFlowOrder", FastActionList.class, Map.class);
+        entry.setAccessible(true);
+        entry.invoke(new ActionDeobfuscator(), actions, Collections.emptyMap());
+        Assert.assertEquals(Action.actionsToBytes(actions.toActionList(), true, swf.version), original);
+    }
+
+    @Test(dataProvider = "entryLiteralArguments")
+    public void testFlowOrderPrunesOpaqueBranchesAfterUnknownCondition(boolean twoBranches) throws Exception {
+        String pcode = "Jump check\n"
+                + "decoy: Push \"decoy\"\nTrace\nPush \"external\"\nGetVariable\nIf decoy\nJump done\n"
+                + "check: Push \"condition\"\nGetVariable\nIf " + (twoBranches ? "second" : "done") + "\n"
+                + "Push \"first\"\nTrace\nPush false\nIf decoy\nJump done\n"
+                + (twoBranches ? "second: Push \"second\"\nTrace\nPush true\nNot\nIf decoy\n" : "")
+                + "done: Push \"last\"\nTrace\nEnd\n";
+        ActionList parsed = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        FastActionList actions = new FastActionList(parsed);
+        actions.expandPushes();
+        java.lang.reflect.Method entry = ActionDeobfuscator.class.getDeclaredMethod("removeObfuscationInFlowOrder", FastActionList.class, Map.class);
+        entry.setAccessible(true);
+        entry.invoke(new ActionDeobfuscator(), actions, Collections.emptyMap());
+        ActionList result = actions.toActionList();
+        Assert.assertFalse(result.stream().anyMatch(a -> a instanceof ActionPush
+                && ((ActionPush) a).values.contains("decoy")));
+        HighlightedTextWriter writer = new HighlightedTextWriter(new CodeFormatting(), false);
+        Action.actionsToSource(new HashMap<>(), null, result, "", writer, swf.getCharset());
+        writer.finishHilights();
+        String source = writer.toString().trim().replace("\r\n", "\n");
+        Assert.assertTrue(source.contains("if(!condition)"), source);
+        Assert.assertEquals(source.split("trace\\(\"first\"\\)", -1).length - 1, 1, source);
+        Assert.assertEquals(source.split("trace\\(\"second\"\\)", -1).length - 1, twoBranches ? 1 : 0, source);
+        Assert.assertEquals(source.split("trace\\(\"last\"\\)", -1).length - 1, 1, source);
+        Assert.assertFalse(source.contains("§§"), source);
+    }
+
+    @Test
+    public void testEntryPathDoesNotResimulateLiteralSuffixes() throws Exception {
+        int count = 512;
+        int[] executed = {0};
+        List<Action> parsed = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            parsed.add(new ActionPush(42L, swf.getCharset()) {
+                @Override
+                public boolean execute(LocalDataArea localData) {
+                    executed[0]++;
+                    return super.execute(localData);
+                }
+            });
+        }
+        parsed.add(new ActionTrace());
+        parsed.add(new com.jpexs.decompiler.flash.action.special.ActionEnd());
+        Action.setActionsAddresses(parsed, 0);
+        FastActionList actions = new FastActionList(new ActionList(parsed, swf.getCharset()));
+        java.lang.reflect.Method entry = ActionDeobfuscator.class.getDeclaredMethod("removeObfuscationInFlowOrder", FastActionList.class, Map.class);
+        entry.setAccessible(true);
+        entry.invoke(new ActionDeobfuscator(), actions, Collections.emptyMap());
+        Assert.assertTrue(executed[0] <= count * 2, "Literal prefixes must be simulated in linear time: " + executed[0]);
+        Assert.assertEquals(actions.size(), parsed.size());
     }
 
     private String constantPoolDispatcherBeforeInitialization(int count, boolean savedValue) {
