@@ -220,7 +220,7 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
 
     @Test
     public void testConstantPoolDispatcherBeforeGridInitialization() throws Exception {
-        String pcode = new String(Files.readAllBytes(Paths.get("testdata/as2/deobfuscation/constant_pool_grid.pcode")), StandardCharsets.UTF_8);
+        String pcode = new String(Files.readAllBytes(Paths.get("testdata/as2_deobfuscation/constant_pool_grid.pcode")), StandardCharsets.UTF_8);
         String result = decompilePCode(pcode);
         Assert.assertFalse(result.contains("§§"), result);
         Assert.assertEquals(result.split("while\\(", -1).length - 1, 2, result);

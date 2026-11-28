@@ -1,0 +1,89 @@
+Jump loc0127
+loc0005:Push constant0
+Push 1
+SetVariable
+loc0013:Push constant0
+GetVariable
+Push 20
+Greater
+Not
+Not
+If loc0090
+Push constant1
+Push 1
+SetVariable
+loc0037:Push constant1
+GetVariable
+Push 20
+Greater
+Not
+Not
+If loc007e
+Push constant2
+Push constant0
+GetVariable
+StringAdd
+Push constant3
+StringAdd
+Push constant1
+GetVariable
+StringAdd
+Push constant4
+SetVariable
+Push constant1
+Push constant1
+GetVariable
+Increment
+SetVariable
+Jump loc0037
+loc007e:Push constant0
+Push constant0
+GetVariable
+Increment
+SetVariable
+Jump loc0013
+loc0090:Push constant5
+GetVariable
+Push constant6
+Push 1
+SetMember
+Push 0.0
+Push constant5
+GetVariable
+Push constant7
+CallMethod
+Pop
+Push constant8
+Push constant9
+SetVariable
+SetTarget "button"
+GotoFrame 1
+SetTarget ""
+Push constant10
+Push 0.0
+SetVariable
+Push constant11
+Push 0.0
+SetVariable
+Push constant12
+Push 0.0
+SetVariable
+Push constant13
+Push 0.0
+SetVariable
+Stop
+Jump loc01c1
+loc0127:Push true
+Push false
+Push false
+Push true
+loc013b:If loc0196
+ConstantPool "row", "column", "cell", "-", "", "_root", "active", "refresh", "mode", "empty", "count", "history", "pushes", "steps"
+loc0196:If loc01a8
+ConstantPool "x", "y", "z", "w"
+loc01a8:If loc01bc
+Push true
+Push false
+Jump loc013b
+loc01bc:Jump loc0005
+loc01c1:
