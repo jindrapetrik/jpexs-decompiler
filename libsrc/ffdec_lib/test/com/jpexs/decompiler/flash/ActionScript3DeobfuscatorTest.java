@@ -503,6 +503,18 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
         return new Object[][]{{"iffalse", ""}, {"iftrue", "not\n"}};
     }
 
+    @Test(timeOut = 15000)
+    public void testLargeArrayWithDuplicatedConstantsKeepsEveryInstruction() throws Exception {
+        StringBuilder pcode = new StringBuilder();
+        int groups = 750;
+        for (int i = 0; i < groups; i++) {
+            pcode.append("pushshort ").append(i).append("\ndup\ndup\n");
+        }
+        pcode.append("newarray ").append(groups * 3).append("\nreturnvalue\n");
+        String result = recompilePCode(pcode.toString(), new AVM2DeobfuscatorSimpleOld());
+        Assert.assertEquals(result.replace("\r\n", "\n").trim(), "getlocal0\npushscope\n" + pcode.toString().trim());
+    }
+
     @Test(dataProvider = "stackCounterBranches")
     public void testStackCountdownKeepsLoopExit(String branch, String negate) throws Exception {
         String result = recompilePCode("pushshort 664\n"
