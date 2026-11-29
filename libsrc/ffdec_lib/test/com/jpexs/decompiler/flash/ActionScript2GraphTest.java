@@ -475,6 +475,63 @@ public class ActionScript2GraphTest {
         }
     }
 
+    @DataProvider(name = "sharedStackContainers")
+    public Object[][] sharedStackContainers() {
+        String with = "Push \"scope\"\nGetVariable\nWith {\n%s}\n";
+        String tried = "Try \"error\" {\n%s}\nCatch {\n}\n";
+        return new Object[][]{
+            {tried}, {"Try register1 {\n%s}\nCatch {\n}\n"},
+            {"Try {\n%s}\nFinally {\n}\n"}, {with},
+            {String.format(tried, with)}, {String.format(with, tried)}
+        };
+    }
+
+    @Test(dataProvider = "sharedStackContainers")
+    public void testSharedStackContainerKeepsPushesReadAfterItsEnd(String container) throws Exception {
+        String pcode = String.format(container, "Push 0, \"receiver\"\n")
+                + "Push \"enabled\"\nGetVariable\nNot\nIf call\nStop\ncall: GetVariable\nPush \"run\"\nCallMethod\nPop\n";
+        for (int mode : new int[]{0, 1}) {
+            SWF swf = new SWF();
+            List<Action> actions = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+            String result = decompile(swf, new DoActionTag(swf), actions, mode);
+            Assert.assertTrue(result.contains("§§push(0);"), result);
+            Assert.assertTrue(result.contains("§§push(\"receiver\");"), result);
+            Assert.assertTrue(result.contains("eval(§§pop()).run();"), result);
+        }
+    }
+
+    @Test(dataProvider = "sharedStackContainers")
+    public void testSharedStackContainerPromotesPushesOnlyAfterCheckingWholeScope(String container) throws Exception {
+        String result = decompilePcode(String.format(container, "Push \"unused\"\n"));
+        Assert.assertFalse(result.contains("§§push"), result);
+        Assert.assertTrue(result.contains("\"unused\";"), result);
+    }
+
+    @Test
+    public void testFunctionInsideTryStillOwnsItsOperandStack() throws Exception {
+        String result = decompilePcode("Try \"error\" {\nDefineFunction \"inner\", 0 {\nPush \"unused\"\n}\n"
+                + "Push 0, \"receiver\"\n}\nCatch {\n}\nPush \"enabled\"\nGetVariable\nNot\nIf call\nStop\n"
+                + "call: GetVariable\nPush \"run\"\nCallMethod\nPop\n");
+        Assert.assertTrue(result.contains("\"unused\";"), result);
+        Assert.assertFalse(result.contains("§§push(\"unused\")"), result);
+        Assert.assertTrue(result.contains("§§push(\"receiver\");"), result);
+    }
+
+    @Test
+    public void testNestedAnonymousFunctionKeepsTryPushesBeforeOuterPop() throws Exception {
+        String result = decompilePcode("Push \"prepare\"\nDefineFunction2 \"\", 0, 3, false, false, true, false, true, false, false, true, false {\n"
+                + "Push \"receiver\", register1\nDefineLocal\nDefineFunction \"\", 0 {\n"
+                + "Try \"error\" {\nPush \"receiver\"\nGetVariable\nPush undefined\nEquals2\nPushDuplicate\nIf conditionEnd\nPop\n"
+                + "Push \"receiver\"\nGetVariable\nPush \"run\"\nGetMember\nPush \"Function\"\nGetVariable\nInstanceOf\n"
+                + "Push true\nEquals2\nNot\nconditionEnd: Not\nIf ready\n"
+                + "Push undefined\nReturn\nready: Push 0, \"receiver\"\n}\nCatch {\n}\n"
+                + "Push \"enabled\"\nGetVariable\nNot\nIf call\nStop\ncall: GetVariable\nPush \"run\"\nCallMethod\nPop\n}\nStoreRegister 2\nPop\n"
+                + "Push register2, 1, \"consume\"\nCallFunction\nPop\n}\nSetVariable\n");
+        Assert.assertTrue(result.contains("§§push(0);"), result);
+        Assert.assertTrue(result.contains("§§push(\"receiver\");"), result);
+        Assert.assertTrue(result.contains("eval(§§pop()).run();"), result);
+    }
+
     @DataProvider(name = "overlappingFunctionTails")
     public Object[][] overlappingFunctionTails() {
         return new Object[][]{{false}, {true}};

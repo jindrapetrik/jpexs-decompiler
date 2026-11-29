@@ -139,6 +139,9 @@ public class ActionGraph extends Graph {
      */
     private boolean insideFunction;
 
+    /** With/try sections share the operand stack of their enclosing graph. */
+    private boolean sharesOperandStack;
+
     /** Parts whose execution from before the function would redeclare it. */
     private final Set<GraphPart> recursiveFunctionEntries = new HashSet<>();
 
@@ -406,6 +409,7 @@ public class ActionGraph extends Graph {
     private static List<GraphTargetItem> translateViaGraphOnce(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage) throws InterruptedException {
         ActionGraph g = new ActionGraph(needsUninitializedClassFieldsDetection, uninitializedClassTraits, path, insideDoInitAction, insideFunction, code, registerNames, variables, functions, version, charset, startIp);
         g.registerUsage = registerUsage;
+        g.sharesOperandStack = registerUsage != null;
         ActionLocalData localData = new ActionLocalData(secondPassData, insideDoInitAction, registerNames, uninitializedClassTraits, usedDeobfuscations, new ArrayList<>(), new ArrayList<>());
         g.init(localData);
         return g.translate(localData, staticOperation, path);
@@ -420,6 +424,11 @@ public class ActionGraph extends Graph {
      */
     @Override
     public void finalProcessStack(TranslateStack stack, List<GraphTargetItem> output, String path) {
+    }
+
+    @Override
+    protected boolean hasSharedOperandStack() {
+        return sharesOperandStack;
     }
 
     /**

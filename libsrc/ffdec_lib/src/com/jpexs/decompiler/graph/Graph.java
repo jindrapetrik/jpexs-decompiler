@@ -1155,7 +1155,7 @@ public class Graph {
             }
             System.err.println("/parts");
         }
-        TranslateStack stack = new TranslateStack(path);
+        TranslateStack stack = createTranslateStack(path);
         List<ThrowState> throwStates = getThrowStates(localData, allParts);
         beforeGetLoops(localData, path, allParts, throwStates);
         List<Loop> loops = new ArrayList<>();
@@ -1816,7 +1816,7 @@ public class Graph {
      * @param list Commands to process
      */
     protected final void promoteUnpoppedPushItemsToCommands(List<GraphTargetItem> list) {
-        if (containsPopItems(list)) {
+        if (hasSharedOperandStack() || containsPopItems(list)) {
             return;
         }
         GraphTargetVisitorInterface visitor = new AbstractGraphTargetVisitor() {
@@ -1835,6 +1835,17 @@ public class Graph {
             visitor.visit(ti);
             ti.visitRecursively(visitor);
         }
+    }
+
+    /** Whether the enclosing graph may consume values left by this graph. */
+    protected boolean hasSharedOperandStack() {
+        return false;
+    }
+
+    private TranslateStack createTranslateStack(String path) {
+        TranslateStack stack = new TranslateStack(path);
+        stack.preserveStackOnScriptEnd = hasSharedOperandStack();
+        return stack;
     }
 
     private void handleSetTemporaryDeclarations(List<GraphTargetItem> items) {
@@ -4923,7 +4934,7 @@ public class Graph {
                         throwStatesBackup.add(ts.state);
                     }
                     Object localDataBackup = backupWalkedLocalData(localData);
-                    precontinueCommands = printGraph(hasEmptyStackPops, foundGotos, partCodes, partCodePos, subVisited, localData, new TranslateStack(path), allParts, null, backup, stopPart2, stopPartKind2, loops, throwStates, null, staticOperation, path, recursionLevel + 1);
+                    precontinueCommands = printGraph(hasEmptyStackPops, foundGotos, partCodes, partCodePos, subVisited, localData, createTranslateStack(path), allParts, null, backup, stopPart2, stopPartKind2, loops, throwStates, null, staticOperation, path, recursionLevel + 1);
                     currentLoop.loopPreContinue = backup;
                     checkContinueAtTheEnd(precontinueCommands, currentLoop);
 
@@ -5407,7 +5418,7 @@ public class Graph {
                                                     loopTypeFound = true;
                                                     doWhileCandidate = false;
                                                     precontinueCommands = new GraphPartMarkedArrayList<>();
-                                                    sPreLoop = new TranslateStack(path);
+                                                    sPreLoop = createTranslateStack(path);
                                                     currentLoop = el;
                                                     ret = currentRet;
                                                     currentRet = commands;

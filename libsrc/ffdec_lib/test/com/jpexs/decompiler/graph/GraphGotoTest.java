@@ -32,6 +32,7 @@ import com.jpexs.decompiler.graph.model.ScriptEndItem;
 import com.jpexs.decompiler.graph.model.TrueItem;
 import com.jpexs.decompiler.graph.model.UniversalLoopItem;
 import com.jpexs.decompiler.graph.model.NotItem;
+import com.jpexs.decompiler.graph.model.PushItem;
 import com.jpexs.helpers.utf8.Utf8Helper;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -45,6 +46,44 @@ import org.testng.annotations.DataProvider;
 
 /** Regression tests for goto processing. */
 public class GraphGotoTest {
+
+    @DataProvider(name = "stackScopeEnds")
+    public Object[][] stackScopeEnds() {
+        return new Object[][]{{false, false, false}, {false, false, true}, {true, false, false},
+            {true, false, true}, {true, true, false}, {true, true, true}};
+    }
+
+    @Test(dataProvider = "stackScopeEnds")
+    public void testSharedGraphEndPreservesValuesButReturnStillDiscardsThem(boolean shared, boolean returning, boolean queued) {
+        TranslateStack stack = new TranslateStack("test");
+        stack.preserveStackOnScriptEnd = shared;
+        List<GraphTargetItem> output = commands();
+        stack.setConnectedOutput(0, output, null);
+        GraphTargetItem first = new TrueItem(null, null, null);
+        GraphTargetItem second = new TrueItem(null, null, null);
+        GraphTargetItem end = returning ? new ReturnVoidAVM2Item(null, null) : new ScriptEndItem(null);
+        stack.push(first);
+        stack.push(second);
+        Assert.assertEquals(((TranslateStack) stack.clone()).preserveStackOnScriptEnd, shared);
+        if (queued) {
+            stack.addToOutput(end);
+        } else {
+            output.add(end);
+            stack.finishBlock(output);
+        }
+        Assert.assertTrue(stack.isEmpty());
+        Assert.assertEquals(output.size(), 3);
+        Assert.assertSame(output.get(2), end);
+        if (shared && !returning) {
+            Assert.assertTrue(output.get(0) instanceof PushItem);
+            Assert.assertTrue(output.get(1) instanceof PushItem);
+            Assert.assertSame(output.get(0).value, first);
+            Assert.assertSame(output.get(1).value, second);
+        } else {
+            Assert.assertSame(output.get(0), first);
+            Assert.assertSame(output.get(1), second);
+        }
+    }
 
     private List<GraphTargetItem> commands(GraphTargetItem... items) {
         return new GraphPartMarkedArrayList<>(Arrays.asList(items));
