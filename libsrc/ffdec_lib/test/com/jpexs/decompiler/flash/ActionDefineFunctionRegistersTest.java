@@ -417,6 +417,99 @@ public class ActionDefineFunctionRegistersTest {
         Assert.assertEquals(Action.actionsToBytes(actions, true, swf.version), before);
     }
 
+    private String shuffledVoidRegisterFunction(boolean mixedPush, boolean jumpToEnd) {
+        return "DefineFunction \"test\", 1, \"selector\" {\nJump save\n"
+                + "body: Push register1\nIf other\nPush \"outcome\", 23\nSetVariable\nJump restore3\n"
+                + "other: Push \"outcome\", 42\nSetVariable\nJump restore3\n"
+                + "restore1: StoreRegister 1\nJump finish\n"
+                + "restore3: StoreRegister 3\nJump drop3\n"
+                + "save: Push register1\nJump saveMore\n"
+                + "saveMore: Push register2, register3" + (mixedPush ? ", \"selector\"\n" : "\nPush \"selector\"\n")
+                + "GetVariable\nStoreRegister 1\nPop\nJump body\n"
+                + "restore2: StoreRegister 2\nPop\nJump restore1\n"
+                + "drop3: Pop\nJump restore2\nfinish: Pop\n"
+                + (jumpToEnd ? "Jump done\ndone:\n" : "") + "}\n";
+    }
+
+    @DataProvider(name = "shuffledVoidRegisterPushes")
+    public Object[][] shuffledVoidRegisterPushes() {
+        return new Object[][]{
+            {false, false, false}, {false, false, true}, {false, true, false}, {false, true, true},
+            {true, false, false}, {true, false, true}, {true, true, false}, {true, true, true}
+        };
+    }
+
+    @Test(dataProvider = "shuffledVoidRegisterPushes")
+    public void cleanerFollowsJumpsInVoidRegisterProtection(boolean mixedPush, boolean jumpToEnd, boolean deobfuscate) throws Exception {
+        SWF swf = newSwf(6);
+        List<Action> assembled = ASMParser.parse(0, true, shuffledVoidRegisterFunction(mixedPush, jumpToEnd), swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        DoActionTag tag = new DoActionTag(swf);
+        boolean oldDeobfuscate = Configuration.autoDeobfuscate.get();
+        Configuration.autoDeobfuscate.set(deobfuscate);
+        try {
+            tag.setActions(assembled);
+            ActionList original = tag.getActions();
+            byte[] originalBytes = Action.actionsToBytes(original, true, swf.version);
+            ActionList cleaned = Helper.deepCopy(original);
+            new ActionDefineFunctionPushRegistersCleaner().actionListParsed(cleaned, swf);
+            Assert.assertFalse(Arrays.equals(Action.actionsToBytes(cleaned, true, swf.version), originalBytes));
+            HighlightedTextWriter writer = new HighlightedTextWriter(new CodeFormatting(), false);
+            tag.getActionScriptSource(writer, original);
+            writer.finishHilights();
+            String source = writer.toString();
+            Assert.assertFalse(source.contains("§§"), source);
+            Assert.assertEquals(Action.actionsToBytes(original, true, swf.version), originalBytes);
+            List<Action> recompiled = readRaw(compile(source, swf), swf);
+            for (List<Action> actions : Arrays.asList(original, cleaned, recompiled)) {
+                ActionDefineFunction function = (ActionDefineFunction) actions.stream()
+                        .filter(action -> action instanceof ActionDefineFunction).findFirst().get();
+                Map<Long, Action> instructions = new HashMap<>();
+                for (Action action : actions) {
+                    instructions.put(action.getAddress(), action);
+                }
+                for (boolean selector : new boolean[]{false, true}) {
+                    LocalDataArea lda = new LocalDataArea(null);
+                    lda.localVariables.put("selector", selector);
+                    for (int register = 1; register <= 3; register++) {
+                        lda.localRegisters.put(register, "caller register " + register);
+                    }
+                    lda.stack.push("caller stack");
+                    long start = function.getAddress() + function.getHeaderSize();
+                    BlockResult result = runBlock(actions, instructions, lda, start, start + function.codeSize);
+                    Assert.assertSame(result.value, Undefined.INSTANCE);
+                    Assert.assertEquals(EcmaScript.toNumber(lda.localVariables.get("outcome")), selector ? 42.0 : 23.0);
+                    Assert.assertEquals(lda.stack, Arrays.asList("caller stack"));
+                    if (actions == original) {
+                        for (int register = 1; register <= 3; register++) {
+                            Assert.assertEquals(lda.localRegisters.get(register), "caller register " + register);
+                        }
+                    }
+                }
+            }
+        } finally {
+            Configuration.autoDeobfuscate.set(oldDeobfuscate);
+        }
+    }
+
+    @DataProvider(name = "invalidShuffledVoidRegisterProtection")
+    public Object[][] invalidShuffledVoidRegisterProtection() {
+        String pcode = shuffledVoidRegisterFunction(false, false);
+        return new Object[][]{
+            {pcode.replace("restore2: StoreRegister 2", "restore2: StoreRegister 1")},
+            {pcode.replace("other: Push \"outcome\", 42\nSetVariable\nJump restore3", "other: Push undefined\nReturn")},
+            {pcode.replace("SetVariable\nJump restore3", "SetVariable\nJump restore2")},
+            {pcode.replace("drop3: Pop\nJump restore2", "drop3: Pop\nJump drop3")},
+            {pcode.replace("SetVariable\nJump restore3", "SetVariable\nJump save")},
+            {pcode.replace("finish: Pop\n}", "finish: Pop\nPush 7\n}")},
+            {pcode.replace("body: Push register1", "body: WaitForFrame 1, 2\nPush register1")}
+        };
+    }
+
+    @Test(dataProvider = "invalidShuffledVoidRegisterProtection")
+    public void cleanerRejectsIncompleteOrReenteredVoidRegisterProtection(String pcode) throws Exception {
+        cleanerRejectsIncompleteOrReenteredRegisterProtection(pcode);
+    }
+
     private String pcode(DoActionTag tag, ScriptExportMode mode) throws Exception {
         HighlightedTextWriter writer = new HighlightedTextWriter(new CodeFormatting(), false);
         tag.getASMSource(mode, writer, null);

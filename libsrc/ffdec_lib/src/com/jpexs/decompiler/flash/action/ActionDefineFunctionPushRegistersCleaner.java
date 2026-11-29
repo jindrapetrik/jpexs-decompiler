@@ -141,8 +141,9 @@ public class ActionDefineFunctionPushRegistersCleaner extends SWFDecompilerAdapt
         }
 
         Set<Integer> entries = new HashSet<>();
+        Set<Integer> voidEntries = new HashSet<>();
         Set<Integer> cleanup = new HashSet<>();
-        Set<Integer> returns = new HashSet<>();
+        Set<Integer> exits = new HashSet<>();
         for (int i = start; i < end; i++) {
             Action action = code.get(i);
             // Containers and frame-loading guards have their own control flow.
@@ -154,6 +155,35 @@ public class ActionDefineFunctionPushRegistersCleaner extends SWFDecompilerAdapt
                 continue;
             }
             int resultRegister = ((ActionStoreRegister) action).registerNumber;
+            // Void functions restore the registers and fall through their
+            // declared end, without saving a result or executing Return.
+            if (resultRegister == registers.get(registers.size() - 1)) {
+                Set<Integer> path = new HashSet<>();
+                int next = i;
+                int lastPop = -1;
+                for (int r = registers.size() - 1; r >= 0; r--) {
+                    if (next < start || next >= end || !(code.get(next) instanceof ActionStoreRegister)
+                            || ((ActionStoreRegister) code.get(next)).registerNumber != registers.get(r)) {
+                        next = -1;
+                        break;
+                    }
+                    path.add(next);
+                    next = followJumps(code, next + 1, start, end, path);
+                    if (next < 0 || !(code.get(next) instanceof ActionPop)) {
+                        next = -1;
+                        break;
+                    }
+                    path.add(next);
+                    lastPop = next;
+                    next = followJumps(code, next + 1, start, end, path, true);
+                }
+                if (next == end) {
+                    entries.add(i);
+                    voidEntries.add(i);
+                    exits.add(lastPop);
+                    cleanup.addAll(path);
+                }
+            }
             if (registers.contains(resultRegister)) {
                 continue;
             }
@@ -198,7 +228,7 @@ public class ActionDefineFunctionPushRegistersCleaner extends SWFDecompilerAdapt
             }
             path.add(next);
             entries.add(i);
-            returns.add(next);
+            exits.add(next);
             cleanup.addAll(path);
         }
         if (entries.isEmpty()) {
@@ -219,8 +249,8 @@ public class ActionDefineFunctionPushRegistersCleaner extends SWFDecompilerAdapt
                 continue;
             }
             Action action = code.get(index);
-            if (action.isExit()) {
-                if (!returns.contains(index)) {
+            if (action.isExit() || exits.contains(index)) {
+                if (!exits.contains(index)) {
                     return false;
                 }
                 continue;
@@ -247,19 +277,37 @@ public class ActionDefineFunctionPushRegistersCleaner extends SWFDecompilerAdapt
 
         // Keep the now unreachable restore instructions in place. Deleting
         // their scattered blocks could redirect unrelated physical fallthrough.
-        for (int entry : entries) {
+        Map<ActionPush, Integer> savedPushes = new HashMap<>();
+        for (int index : pushes.keySet()) {
+            savedPushes.put((ActionPush) code.get(index), pushes.get(index));
+        }
+        List<Integer> entryPositions = new ArrayList<>(entries);
+        entryPositions.sort(Comparator.reverseOrder());
+        for (int entry : entryPositions) {
             Action original = code.get(entry);
             ActionReturn replacement = new ActionReturn();
             replacement.setVirtualAddress(original.getVirtualAddress());
             replacement.fileOffset = original.fileOffset;
-            ActionListReader.addAction(code, entry, replacement, false, true);
-            code.removeAction(entry + 1);
+            if (voidEntries.contains(entry)) {
+                ActionPush undefined = new ActionPush(Undefined.INSTANCE, code.getCharset());
+                undefined.setVirtualAddress(original.getVirtualAddress());
+                undefined.fileOffset = original.fileOffset;
+                ActionListReader.addAction(code, entry, undefined, false, true);
+                ActionListReader.addAction(code, entry + 1, replacement, false, false);
+                code.removeAction(entry + 2);
+            } else {
+                ActionListReader.addAction(code, entry, replacement, false, true);
+                code.removeAction(entry + 1);
+            }
         }
-        List<Integer> pushPositions = new ArrayList<>(pushes.keySet());
+        List<Integer> pushPositions = new ArrayList<>();
+        for (ActionPush push : savedPushes.keySet()) {
+            pushPositions.add(code.indexOf(push));
+        }
         pushPositions.sort(Comparator.reverseOrder());
         for (int index : pushPositions) {
             ActionPush original = (ActionPush) code.get(index);
-            int prefix = pushes.get(index);
+            int prefix = savedPushes.get(original);
             if (prefix < original.values.size()) {
                 ActionPush replacement = new ActionPush(original.values.subList(prefix, original.values.size()).toArray(), code.getCharset());
                 replacement.constantPool = original.constantPool;
@@ -275,6 +323,10 @@ public class ActionDefineFunctionPushRegistersCleaner extends SWFDecompilerAdapt
     }
 
     private int followJumps(ActionList code, int pos, int start, int end, Set<Integer> path) {
+        return followJumps(code, pos, start, end, path, false);
+    }
+
+    private int followJumps(ActionList code, int pos, int start, int end, Set<Integer> path, boolean allowEnd) {
         while (pos >= start && pos < end) {
             Action action = code.get(pos);
             if (!(action instanceof ActionJump)) {
@@ -285,7 +337,7 @@ public class ActionDefineFunctionPushRegistersCleaner extends SWFDecompilerAdapt
             }
             pos = code.getIndexByAddress(((ActionJump) action).getTargetAddress());
         }
-        return -1;
+        return allowEnd && pos == end ? end : -1;
     }
 
     /**
