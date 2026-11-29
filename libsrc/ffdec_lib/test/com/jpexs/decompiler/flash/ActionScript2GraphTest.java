@@ -89,6 +89,31 @@ public class ActionScript2GraphTest {
         return writer.toString().trim().replace("\r\n", "\n");
     }
 
+    @DataProvider(name = "dynamicCharacterCodeNames")
+    public Object[][] dynamicCharacterCodeNames() {
+        return new Object[][]{
+            {"MBCharToAscii", "mbord", false}, {"MBCharToAscii", "mbord", true},
+            {"CharToAscii", "ord", false}, {"CharToAscii", "ord", true}
+        };
+    }
+
+    @Test(dataProvider = "dynamicCharacterCodeNames")
+    public void testCharacterCodeInDynamicVariableName(String instruction, String function, boolean write) throws Exception {
+        SWF swf = new SWF();
+        DoActionTag tag = new DoActionTag(swf);
+        String pcode = "Push \"prefix\", \"letter\"\nGetVariable\n" + instruction
+                + "\nPush 2\nBitRShift\nAdd2\n"
+                + (write ? "Push 7\nSetVariable\n" : "GetVariable\nTrace\n");
+        List<Action> actions = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        for (int mode : new int[]{0, 1}) {
+            String result = decompile(swf, tag, actions, mode);
+            Assert.assertTrue(result.contains(function + "(letter) >> 2"), result);
+            Assert.assertTrue(result.startsWith(write ? "set(" : "trace(eval("), result);
+            List<Action> recompiled = new ActionScript2Parser(swf, tag).actionsFromString(result, swf.getCharset());
+            Assert.assertEquals(decompile(swf, tag, recompiled, mode), result);
+        }
+    }
+
     private String duplicatedComparisonChain(String value, boolean reverse, boolean equal, boolean fallback, boolean assignments) {
         StringBuilder pcode = new StringBuilder(value);
         for (int i = 1; i <= 3; i++) {
