@@ -25,10 +25,12 @@ import com.jpexs.decompiler.flash.action.special.ActionUnknown;
 import com.jpexs.decompiler.flash.action.swf4.ActionPush;
 import com.jpexs.decompiler.flash.action.swf4.ActionTrace;
 import com.jpexs.decompiler.flash.action.swf5.ActionGetMember;
+import com.jpexs.decompiler.flash.action.swf5.ActionConstantPool;
 import com.jpexs.decompiler.flash.action.swf5.ActionSetMember;
 import com.jpexs.decompiler.flash.action.swf5.ActionStoreRegister;
 import com.jpexs.decompiler.flash.action.parser.pcode.ASMParser;
 import com.jpexs.decompiler.flash.action.parser.script.ActionScript2Parser;
+import com.jpexs.decompiler.flash.action.parser.script.ActionSourceGenerator;
 import com.jpexs.decompiler.flash.configuration.Configuration;
 import com.jpexs.decompiler.flash.helpers.CodeFormatting;
 import com.jpexs.decompiler.flash.helpers.HighlightedTextWriter;
@@ -38,8 +40,14 @@ import com.jpexs.decompiler.flash.tags.DefineSpriteTag;
 import com.jpexs.decompiler.flash.tags.ExportAssetsTag;
 import com.jpexs.decompiler.flash.tags.base.ASMSource;
 import com.jpexs.helpers.utf8.Utf8Helper;
+import com.jpexs.decompiler.graph.GraphSourceItem;
+import com.jpexs.decompiler.graph.GraphTargetItem;
+import com.jpexs.decompiler.graph.model.BreakItem;
+import com.jpexs.decompiler.graph.model.IfItem;
+import com.jpexs.decompiler.graph.model.UniversalLoopItem;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.testng.Assert;
@@ -364,6 +372,106 @@ public class ActionScript2GraphTest {
             LocalDataArea before = runConditionalSharedTail(original, initialized, counter);
             LocalDataArea after = runConditionalSharedTail(compiled, initialized, counter);
             Assert.assertEquals(after.localVariables, before.localVariables, result);
+        }
+    }
+
+    @DataProvider(name = "nestedConditionalTailPaths")
+    public Object[][] nestedConditionalTailPaths() {
+        List<Object[]> paths = new ArrayList<>();
+        for (boolean initialized : new boolean[]{false, true}) {
+            for (Object counter : new Object[]{-1L, 0L, 1L, 2L, 3L, 4L, Double.NaN, "invalid"}) {
+                paths.add(new Object[]{initialized, counter});
+            }
+        }
+        return paths.toArray(new Object[0][]);
+    }
+
+    @Test(dataProvider = "nestedConditionalTailPaths")
+    public void testNestedConditionalTailsPreserveEveryPathWithoutDuplication(boolean initialized, Object counter) throws Exception {
+        String pcode = "Push \"sharedCount\", 0, \"testCount\", 0\nSetVariable\nSetVariable\n"
+                + "Push \"initialized\"\nGetVariable\nNot\nIf alternate\n"
+                + "Push \"result\", \"FIRST\"\nSetVariable\n"
+                + "outerShared: Push \"sharedCount\", \"sharedCount\"\nGetVariable\nIncrement\nSetVariable\n"
+                + "Push \"marker\", \"SHARED\"\nSetVariable\nJump after\n"
+                + "alternate: Push \"prefix\", \"PREFIX\"\nSetVariable\n"
+                + "Push \"counter\"\nGetVariable\nPush 2\nLess2\nNot\nIf secondChoice\n"
+                + "Push \"result\", \"LOW\", \"gate\", \"counter\"\nGetVariable\nPush 0\nLess2\nSetVariable\nSetVariable\n"
+                + "innerShared: Push \"testCount\", \"testCount\"\nGetVariable\nIncrement\nSetVariable\n"
+                + "Push \"gate\"\nGetVariable\nNot\nIf after\nJump outerShared\n"
+                + "secondChoice: Push \"counter\"\nGetVariable\nPush 4\nLess2\nNot\nIf lastChoice\n"
+                + "Push \"result\", \"HIGH\", \"gate\", \"counter\"\nGetVariable\nPush 2\nEquals2\nSetVariable\nSetVariable\nJump innerShared\n"
+                + "lastChoice: Push \"result\", \"DEFAULT\", \"gate\", false\nSetVariable\nSetVariable\n"
+                + "after: Push \"counter\", \"counter\"\nGetVariable\nIncrement\nSetVariable\n";
+        SWF swf = new SWF();
+        List<Action> original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        for (int mode : new int[]{0, 1}) {
+            String result = decompile(swf, new DoActionTag(swf), original, mode);
+            Assert.assertFalse(result.contains("§§"), result);
+            for (String marker : new String[]{"PREFIX", "DEFAULT", "LOW", "HIGH", "FIRST", "SHARED"}) {
+                Assert.assertEquals(result.split("\"" + marker + "\"", -1).length - 1, 1, result);
+            }
+            byte[] bytes = Action.actionsToBytes(original, true, swf.version);
+            ActionList parsed = ActionListReader.readActionList(null, new ArrayList<>(), new SWFInputStream(swf, bytes),
+                    swf.version, 0, bytes.length, "", mode);
+            List<GraphTargetItem> tree = Action.actionsToTree(new HashSet<>(), false, new HashMap<>(), false, false,
+                    parsed, swf.version, 0, "", swf.getCharset());
+            LocalDataArea before = runConditionalSharedTail(original, initialized, counter);
+            LocalDataArea after = new LocalDataArea(null);
+            after.localVariables.put("initialized", initialized);
+            after.localVariables.put("counter", counter);
+            Assert.assertNull(runStructuredTail(swf, tree, after));
+            Assert.assertTrue(after.stack.isEmpty());
+            Assert.assertEquals(after.localVariables, before.localVariables, result);
+        }
+    }
+
+    /** Execute named breaks independently of the AS1/2 parser's unlabeled-break compiler. */
+    private Long runStructuredTail(SWF swf, List<GraphTargetItem> commands, LocalDataArea local) throws Exception {
+        for (GraphTargetItem command : commands) {
+            if (command instanceof BreakItem) {
+                return ((BreakItem) command).loopId;
+            }
+            Long jump = null;
+            if (command instanceof IfItem) {
+                IfItem condition = (IfItem) command;
+                runTailExpression(swf, condition.expression, local, false);
+                boolean value = com.jpexs.decompiler.flash.ecma.EcmaScript.toBoolean(local.pop());
+                jump = runStructuredTail(swf, value ? condition.onTrue : condition.onFalse, local);
+            } else if (command instanceof UniversalLoopItem) {
+                UniversalLoopItem loop = (UniversalLoopItem) command;
+                jump = runStructuredTail(swf, loop.commands, local);
+                Assert.assertNotNull(jump, "The generated block must always break");
+                if (jump == loop.loop.id) {
+                    jump = null;
+                }
+            } else {
+                runTailExpression(swf, command, local, true);
+            }
+            if (jump != null) {
+                return jump;
+            }
+        }
+        return null;
+    }
+
+    private void runTailExpression(SWF swf, GraphTargetItem expression, LocalDataArea local, boolean discard) throws Exception {
+        List<String> pool = new ArrayList<>();
+        ActionSourceGenerator generator = new ActionSourceGenerator(swf.version, pool, 0, swf.getCharset(), swf.getSwfProfile());
+        SourceGeneratorLocalData localData = new SourceGeneratorLocalData(new HashMap<>(), 0, false, 0);
+        List<GraphSourceItem> generated = discard ? generator.generate(localData, java.util.Collections.singletonList(expression))
+                : expression.toSource(localData, generator);
+        List<Action> code = new ArrayList<>();
+        code.add(new ActionConstantPool(pool, swf.getCharset()));
+        for (GraphSourceItem instruction : generated) {
+            code.add((Action) instruction);
+        }
+        Action.setActionsAddresses(code, 0);
+        int steps = 0;
+        for (int ip = 0; ip < code.size();) {
+            Assert.assertTrue(++steps < 1000, "Expression did not terminate");
+            local.jump = null;
+            Assert.assertTrue(code.get(ip).execute(local), code.get(ip).toString());
+            ip = local.jump == null ? ip + 1 : Action.adr2ip(code, local.jump);
         }
     }
 

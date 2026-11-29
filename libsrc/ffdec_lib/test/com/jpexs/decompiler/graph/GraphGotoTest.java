@@ -194,6 +194,78 @@ public class GraphGotoTest {
         Assert.assertSame(gate.onTrue.get(0), jump);
     }
 
+    @Test
+    public void testNestedConditionalTailMovesMultipleEntriesOnlyOnce() throws ReflectiveOperationException {
+        for (boolean targetTrue : new boolean[]{false, true}) {
+            LabelItem label = new LabelItem(null, null, null, "shared");
+            GotoItem firstJump = new GotoItem(null, null, null, "shared");
+            GotoItem secondJump = new GotoItem(null, null, null, "shared");
+            CommentItem first = new CommentItem("first");
+            CommentItem second = new CommentItem("second");
+            CommentItem shared = new CommentItem("shared");
+            IfItem gate = new IfItem(null, null, null, new TrueItem(null, null, null),
+                    commands(first, firstJump), commands(second, secondJump));
+            List<GraphTargetItem> target = commands(new CommentItem("prefix"), label, shared);
+            List<GraphTargetItem> other = commands(new CommentItem("other prefix"), gate);
+            IfItem branch = new IfItem(null, null, null, new TrueItem(null, null, null),
+                    targetTrue ? target : other, targetTrue ? other : target);
+            List<GraphTargetItem> root = commands(branch);
+            List<Loop> loops = new ArrayList<>();
+            structureTails(root, loops);
+            Assert.assertEquals(loops.size(), 2);
+            Assert.assertTrue(root.get(0) instanceof UniversalLoopItem);
+            UniversalLoopItem skip = (UniversalLoopItem) root.get(0);
+            UniversalLoopItem join = (UniversalLoopItem) skip.commands.get(0);
+            Assert.assertSame(join.commands.get(0), branch);
+            Assert.assertSame(skip.commands.get(1), shared);
+            Assert.assertEquals(countIdentity(root, label), 0);
+            Assert.assertEquals(countIdentity(root, firstJump), 0);
+            Assert.assertEquals(countIdentity(root, secondJump), 0);
+            for (GraphTargetItem once : Arrays.asList(first, second, shared, gate, branch)) {
+                Assert.assertEquals(countIdentity(root, once), 1);
+            }
+            Assert.assertEquals(((BreakItem) gate.onTrue.get(1)).loopId, join.loop.id);
+            Assert.assertEquals(((BreakItem) gate.onFalse.get(1)).loopId, join.loop.id);
+        }
+    }
+
+    @DataProvider(name = "nestedTailGuards")
+    public Object[][] nestedTailGuards() {
+        return new Object[][]{{"external jump"}, {"duplicate label"}, {"break"}, {"continue"}, {"return"}, {"expanded jump"}};
+    }
+
+    @Test(dataProvider = "nestedTailGuards")
+    public void testNestedConditionalTailKeepsForeignEntriesAndTransfers(String guard) throws ReflectiveOperationException {
+        LabelItem label = new LabelItem(null, null, null, "shared");
+        GotoItem jump = new GotoItem(null, null, null, "shared");
+        GraphTargetItem prefix = new CommentItem("prefix");
+        if (guard.equals("break")) {
+            prefix = new BreakItem(null, null, null, 7);
+        } else if (guard.equals("continue")) {
+            prefix = new ContinueItem(null, null, null, 7);
+        } else if (guard.equals("return")) {
+            prefix = new ReturnVoidAVM2Item(null, null);
+        } else if (guard.equals("expanded jump")) {
+            GotoItem expanded = new GotoItem(null, null, null, "other");
+            expanded.targetCommands = commands(new CommentItem("expanded"));
+            prefix = expanded;
+        }
+        List<GraphTargetItem> target = commands(prefix, label, new CommentItem("shared"));
+        List<GraphTargetItem> originalTarget = new ArrayList<>(target);
+        IfItem gate = new IfItem(null, null, null, new TrueItem(null, null, null), commands(jump), commands(new CommentItem("skip")));
+        IfItem branch = new IfItem(null, null, null, new TrueItem(null, null, null), target, commands(new CommentItem("other prefix"), gate));
+        List<GraphTargetItem> root = commands(branch);
+        if (guard.equals("external jump")) {
+            root.add(new GotoItem(null, null, null, "shared"));
+        } else if (guard.equals("duplicate label")) {
+            root.add(new LabelItem(null, null, null, "shared"));
+        }
+        structureTails(root, new ArrayList<>());
+        Assert.assertSame(root.get(0), branch);
+        Assert.assertEquals(target, originalTarget);
+        Assert.assertSame(gate.onTrue.get(0), jump);
+    }
+
     @DataProvider(name = "unconditionalTransfers")
     public Object[][] unconditionalTransfers() {
         return new Object[][]{{new BreakItem(null, null, null, 14)}, {new ContinueItem(null, null, null, 0)},

@@ -1271,6 +1271,9 @@ public class Graph {
                 continue;
             }
             IfItem branch = (IfItem) item;
+            if (structureNestedConditionalTail(commands, i, root, branch, loops)) {
+                continue;
+            }
             for (int side = 0; side < 2; side++) {
                 List<GraphTargetItem> target = side == 0 ? branch.onTrue : branch.onFalse;
                 List<GraphTargetItem> other = side == 0 ? branch.onFalse : branch.onTrue;
@@ -1328,6 +1331,138 @@ public class Graph {
                     }
                     commands.set(i, new UniversalLoopItem(dialect, item.getSrc(), item.getLineStartItem(), loop, body));
                     break;
+                }
+            }
+        }
+    }
+
+    /** Moves a nested conditional join out of its branch without copying its tail. */
+    private boolean structureNestedConditionalTail(List<GraphTargetItem> commands, int index,
+            List<GraphTargetItem> root, IfItem branch, List<Loop> loops) {
+        for (int side = 0; side < 2; side++) {
+            List<GraphTargetItem> target = side == 0 ? branch.onTrue : branch.onFalse;
+            List<GraphTargetItem> other = side == 0 ? branch.onFalse : branch.onTrue;
+            if (other.size() == 1 && other.get(0) instanceof IfItem) {
+                IfItem gate = (IfItem) other.get(0);
+                if (gate.onTrue.isEmpty() || gate.onFalse.isEmpty()) {
+                    continue; // Keep the simpler one-loop form when applicable.
+                }
+            }
+            for (int j = 0; j + 1 < target.size(); j++) {
+                if (!(target.get(j) instanceof LabelItem)) {
+                    continue;
+                }
+                LabelItem label = (LabelItem) target.get(j);
+                List<GraphTargetItem> prefix = new ArrayList<>(target.subList(0, j));
+                prefix.addAll(other);
+                Set<GotoItem> jumps = new HashSet<>();
+                if (!canStructureNestedTail(root, label, prefix, jumps)) {
+                    continue;
+                }
+                Loop skip = new Loop(loops.size(), null, null);
+                skip.phase = 2;
+                loops.add(skip);
+                Loop join = new Loop(loops.size(), null, null);
+                join.phase = 2;
+                loops.add(join);
+                List<GraphTargetItem> suffix = new ArrayList<>(target.subList(j + 1, target.size()));
+                for (int k = target.size() - 1; k >= j; k--) {
+                    target.remove(k);
+                }
+                replaceTailJumps(branch.onTrue, jumps, join.id);
+                replaceTailJumps(branch.onFalse, jumps, join.id);
+                if (other.isEmpty() || !isUnconditionalTransfer(other.get(other.size() - 1))) {
+                    other.add(new BreakItem(dialect, null, null, skip.id));
+                }
+                List<GraphTargetItem> prefixCommands = new ArrayList<>();
+                prefixCommands.add(branch);
+                prefixCommands.add(new BreakItem(dialect, null, null, join.id));
+                List<GraphTargetItem> body = new ArrayList<>();
+                body.add(new UniversalLoopItem(dialect, branch.getSrc(), branch.getLineStartItem(), join, prefixCommands));
+                body.addAll(suffix);
+                if (!isUnconditionalTransfer(body.get(body.size() - 1))) {
+                    body.add(new BreakItem(dialect, null, null, skip.id));
+                }
+                commands.set(index, new UniversalLoopItem(dialect, branch.getSrc(), branch.getLineStartItem(), skip, body));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean canStructureNestedTail(List<GraphTargetItem> root, LabelItem label,
+            List<GraphTargetItem> prefix, Set<GotoItem> jumps) {
+        if (label.labelName == null) {
+            return false;
+        }
+        Deque<GraphTargetItem> pending = new ArrayDeque<>(prefix);
+        Set<Long> innerLoops = new HashSet<>();
+        Set<GraphTargetItem> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (!pending.isEmpty()) {
+            GraphTargetItem item = pending.removeFirst();
+            if (!visited.add(item)) {
+                return false;
+            }
+            if (item instanceof GotoItem) {
+                GotoItem jump = (GotoItem) item;
+                if (jump.targetCommands != null) {
+                    return false;
+                }
+                if (Objects.equals(jump.labelName, label.labelName)) {
+                    jumps.add(jump);
+                }
+            } else if (item instanceof LabelItem || item instanceof ContinueItem || item instanceof ExitItem
+                    || item instanceof BreakItem && !innerLoops.contains(((BreakItem) item).loopId)) {
+                return false;
+            } else if (item instanceof Block) {
+                if (item instanceof UniversalLoopItem) {
+                    innerLoops.add(((UniversalLoopItem) item).loop.id);
+                } else if (!(item instanceof IfItem)) {
+                    return false;
+                }
+                for (List<GraphTargetItem> sub : ((Block) item).getSubs()) {
+                    pending.addAll(sub);
+                }
+            }
+        }
+        if (jumps.isEmpty()) {
+            return false;
+        }
+        pending.addAll(root);
+        visited.clear();
+        int definitions = 0;
+        while (!pending.isEmpty()) {
+            GraphTargetItem item = pending.removeFirst();
+            if (!visited.add(item)) {
+                if (item instanceof Block || item == label || jumps.contains(item)) {
+                    return false;
+                }
+                continue;
+            }
+            if (item instanceof LabelItem && Objects.equals(((LabelItem) item).labelName, label.labelName)) {
+                definitions++;
+            }
+            if (item instanceof GotoItem && Objects.equals(((GotoItem) item).labelName, label.labelName)
+                    && !jumps.contains(item)) {
+                return false;
+            }
+            if (item instanceof Block) {
+                for (List<GraphTargetItem> sub : ((Block) item).getSubs()) {
+                    pending.addAll(sub);
+                }
+            }
+        }
+        return definitions == 1;
+    }
+
+    private void replaceTailJumps(List<GraphTargetItem> commands, Set<GotoItem> jumps, long loopId) {
+        for (int i = 0; i < commands.size(); i++) {
+            GraphTargetItem item = commands.get(i);
+            if (jumps.contains(item)) {
+                commands.set(i, new BreakItem(dialect, item.getSrc(), item.getLineStartItem(), loopId));
+            } else if (item instanceof Block) {
+                for (List<GraphTargetItem> sub : ((Block) item).getSubs()) {
+                    replaceTailJumps(sub, jumps, loopId);
                 }
             }
         }
