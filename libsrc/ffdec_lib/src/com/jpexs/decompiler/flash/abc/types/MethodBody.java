@@ -667,7 +667,7 @@ public final class MethodBody implements Cloneable {
         MethodBody body = clone();
         AVM2Code code = body.getCode();
         code.markVirtualAddresses();
-        body.markInvalidMultinameOperands();
+        body.markInvalidMultinameOperands(abc.constants);
         body.removeInvalidExceptionHandlers(path);
         code.fixJumps(path, body);
 
@@ -683,7 +683,7 @@ public final class MethodBody implements Cloneable {
                 body = clone();
                 code = body.getCode();
                 code.markVirtualAddresses();
-                body.markInvalidMultinameOperands();
+                body.markInvalidMultinameOperands(abc.constants);
                 body.removeInvalidExceptionHandlers(path);
                 code.fixJumps(path, body);
                 return body;
@@ -704,8 +704,8 @@ public final class MethodBody implements Cloneable {
      * cannot be translated safely; its execution path ends at a diagnostic.
      * This modifies only the conversion copy, never the saved bytecode.
      */
-    private void markInvalidMultinameOperands() {
-        int count = abc.constants.getMultinameCount();
+    private void markInvalidMultinameOperands(AVM2ConstantPool constants) {
+        int count = constants.getMultinameCount();
         for (AVM2Instruction instruction : getCode().code) {
             for (int i = 0; i < instruction.definition.operands.length; i++) {
                 if (instruction.definition.operands[i] != AVM2Code.DAT_MULTINAME_INDEX) {
