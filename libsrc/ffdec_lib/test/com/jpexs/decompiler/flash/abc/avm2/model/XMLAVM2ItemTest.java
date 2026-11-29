@@ -51,8 +51,8 @@ public class XMLAVM2ItemTest {
 
     @Test
     public void testAttributeStateIsSharedAcrossXmlFragments() throws InterruptedException {
-        Assert.assertEquals(render("<ž:kořen xmlns:ž=\"urn:test\" hodnota=\"one\r\n", "\ttwo\">text\n</ž:kořen>"),
-                "<ž:kořen xmlns:ž=\"urn:test\" hodnota=\"one&#13;&#10;&#9;two\">text\n</ž:kořen>");
+        Assert.assertEquals(render("<z:my_root xmlns:z=\"urn:test\" value=\"one\r\n", "\ttwo\">text\n</z:my_root>"),
+                "<z:my_root xmlns:z=\"urn:test\" value=\"one&#13;&#10;&#9;two\">text\n</z:my_root>");
     }
 
     @DataProvider(name = "xmlValidation")
