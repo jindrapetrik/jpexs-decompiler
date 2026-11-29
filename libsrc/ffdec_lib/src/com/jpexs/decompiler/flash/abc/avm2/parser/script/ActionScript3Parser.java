@@ -1630,7 +1630,11 @@ public class ActionScript3Parser {
     public boolean checkBasicXmlOnly(String txt) {
         lexer = new ActionScriptLexer(txt);
         try {
-            xml(new ArrayList<>(), null, null, new Reference<>(false), new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, new ArrayList<>(), null);
+            // Validate the tokens without concatenating the parsed literal's
+            // parts into an AST value, which repeatedly copies large XML data.
+            xmltag(new ArrayList<>(), null, null, new Reference<>(false), new ArrayList<>(), new Reference<>(false),
+                    new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, new ArrayList<>(), null);
+            lexer.begin(ActionScriptLexer.YYINITIAL);
             
             ParsedSymbol s = lexer.lex();
             if (s.type != SymbolType.EOF) {
