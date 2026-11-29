@@ -56,6 +56,9 @@ public class ActionInitArray extends Action {
         }
 
         int num = (int) (double) lda.popAsNumber();
+        if (num > MAX_UNKNOWN_ARGUMENTS && num > lda.stack.size()) {
+            return false;
+        }
         if (!lda.stackHasMinSize(num)) {
             return false;
         }
@@ -73,8 +76,8 @@ public class ActionInitArray extends Action {
     public void translate(Set<String> usedDeobfuscations, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, GraphSourceItem lineStartAction, TranslateStack stack, List<GraphTargetItem> output, HashMap<Integer, String> regNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, int staticOperation, String path) {
         long numArgs = popLong(stack);
         List<GraphTargetItem> args = new ArrayList<>();
-        for (int l = 0; l < numArgs; l++) {
-            args.add(stack.pop());
+        for (long l = 0; l < numArgs; l++) {
+            args.add(popInitializerArgument(stack, numArgs));
         }
         stack.push(new InitArrayActionItem(this, lineStartAction, args));
     }

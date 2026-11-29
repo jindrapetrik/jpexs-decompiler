@@ -1098,9 +1098,12 @@ public class ActionListReader {
 
         Queue<Integer> jumpQueue = new LinkedList<>();
         jumpQueue.add(ip);
+        Queue<ConstantPool> poolQueue = new LinkedList<>();
+        poolQueue.add(cpool);
         boolean ret = false;
         while (!jumpQueue.isEmpty()) {
             ip = jumpQueue.remove();
+            cpool = poolQueue.remove();
             if (ip < startIp) {
                 continue;
             }
@@ -1146,12 +1149,14 @@ public class ActionListReader {
                     int nIp = ip + actionLengthWithHeader + aIf.getJumpOffset();
                     if (nIp >= 0) {
                         jumpQueue.add(nIp);
+                        poolQueue.add(cpool);
                     }
                 } else if (a instanceof ActionJump) {
                     ActionJump aJump = (ActionJump) a;
                     int nIp = ip + actionLengthWithHeader + aJump.getJumpOffset();
                     if (nIp >= 0) {
                         jumpQueue.add(nIp);
+                        poolQueue.add(cpool);
                     }
                     break;
                 } else if (a instanceof GraphSourceItemContainer) {

@@ -324,7 +324,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         if (!actions.isEmpty()) {
             pending.add(actions.first());
         }
-        ActionConstantPool pool = getConstantPool(actions);
+        Map<ActionItem, ActionConstantPool> pools = getKnownConstantPools(actions);
         LocalDataArea localData = new LocalDataArea(new Stage(null), true);
         localData.stack = new FixItemCounterStack();
         ExecutionResult result = new ExecutionResult();
@@ -341,7 +341,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             // Only fold a new, self-contained constant prefix after them.
             localData.checkStackSize = true;
             result.clear();
-            ActionItem stoppedAt = executeActions(item, localData, pool, result, fakeFunctions, false, false);
+            ActionItem stoppedAt = executeActions(item, localData, pools.get(item), result, fakeFunctions, false, false);
             if (result.item != null && result.resultValue == null) {
                 FastActionListIterator iterator = actions.iterator();
                 iterator.next();
@@ -350,7 +350,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                     visited.clear();
                     pending.clear();
                     pending.add(actions.first());
-                    pool = getConstantPool(actions);
+                    pools = getKnownConstantPools(actions);
                     continue;
                 }
             }
@@ -389,7 +389,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         actions.removeUnreachableActions();
         actions.removeZeroJumps();
 
-        ActionConstantPool cPool = getConstantPool(actions);
+        Map<ActionItem, ActionConstantPool> pools = getKnownConstantPools(actions);
         LocalDataArea localData = new LocalDataArea(new Stage(null), true);
         localData.stack = new FixItemCounterStack();
         ExecutionResult result = new ExecutionResult();
@@ -421,7 +421,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
              */
             localData.checkStackSize = !first; //this enables popping undefineds
 
-            executeActions(actionItem, localData, cPool, result, fakeFunctions, useVariables, first);
+            executeActions(actionItem, localData, pools.get(actionItem), result, fakeFunctions, useVariables, first);
 
             if (result.item != null && result.resultValue == null) {
                 ret |= replaceExecutionResult(actions, iterator, actionItem, result, true);
@@ -611,6 +611,66 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         }
 
         return ret;
+    }
+
+    private Map<ActionItem, ActionConstantPool> getKnownConstantPools(FastActionList actions) {
+        Map<ActionItem, ActionConstantPool> result = new IdentityHashMap<>();
+        ActionConstantPool fallback = getConstantPool(actions);
+        // Their implicit skip edges are not recorded as jump targets.
+        // Retain the previous conservative behavior for such scripts.
+        for (ActionItem item : actions) {
+            if (item.action instanceof ActionStore || item.action instanceof SkipNextAction) {
+                for (ActionItem other : actions) {
+                    result.put(other, fallback);
+                }
+                return result;
+            }
+        }
+        if (actions.isEmpty()) {
+            return result;
+        }
+        Deque<ActionItem> pending = new ArrayDeque<>();
+        mergeConstantPool(result, pending, actions.first(), fallback);
+        while (!pending.isEmpty()) {
+            ActionItem item = pending.removeFirst();
+            ActionConstantPool pool = result.get(item);
+            Action action = item.action;
+            if (action instanceof ActionConstantPool) {
+                pool = (ActionConstantPool) action;
+            } else if (action instanceof GraphSourceItemContainer) {
+                // A function body has its own execution range. With/try can
+                // also leave through handlers, so do not infer pools across
+                // container boundaries from their physical instruction order.
+                pool = fallback;
+                for (ActionItem last : item.getContainerLastActions()) {
+                    if (last != actions.last()) {
+                        mergeConstantPool(result, pending, last.next, fallback);
+                    }
+                }
+            }
+            if (action instanceof ActionJump || action instanceof ActionIf) {
+                if (item.getJumpTarget() != null) {
+                    mergeConstantPool(result, pending, item.getJumpTarget(), pool);
+                }
+            }
+            if (!action.isExit() && !(action instanceof ActionJump) && item != actions.last()) {
+                mergeConstantPool(result, pending, item.next, item.isContainerLastAction() ? fallback : pool);
+            }
+        }
+        return result;
+    }
+
+    private void mergeConstantPool(Map<ActionItem, ActionConstantPool> pools, Deque<ActionItem> pending,
+            ActionItem item, ActionConstantPool pool) {
+        if (!pools.containsKey(item)) {
+            pools.put(item, pool);
+            pending.addLast(item);
+        } else if (pools.get(item) != null && pools.get(item) != pool) {
+            // Different incoming pools make the state unknown. Do not fold an
+            // indexed constant until every incoming path agrees on its pool.
+            pools.put(item, null);
+            pending.addLast(item);
+        }
     }
 
     private ActionConstantPool getConstantPool(FastActionList actions) {

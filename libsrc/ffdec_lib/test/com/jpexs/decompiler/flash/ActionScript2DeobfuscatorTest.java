@@ -26,8 +26,10 @@ import com.jpexs.decompiler.flash.action.parser.ActionParseException;
 import com.jpexs.decompiler.flash.action.parser.pcode.ASMParser;
 import com.jpexs.decompiler.flash.action.parser.script.ActionScript2Parser;
 import com.jpexs.decompiler.flash.action.swf4.ActionPush;
+import com.jpexs.decompiler.flash.action.swf4.ConstantIndex;
 import com.jpexs.decompiler.flash.action.swf4.ActionTrace;
 import com.jpexs.decompiler.flash.action.swf5.ActionDefineFunction;
+import com.jpexs.decompiler.flash.action.swf5.ActionConstantPool;
 import com.jpexs.decompiler.flash.action.swf5.ActionWith;
 import com.jpexs.decompiler.flash.action.swf7.ActionDefineFunction2;
 import com.jpexs.decompiler.flash.action.swf7.ActionTry;
@@ -88,7 +90,10 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
 
     private String decompilePCode(String str) throws Exception {
         List<Action> actions = ASMParser.parse(0, true, str, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        return decompileActions(actions);
+    }
 
+    private String decompileActions(List<Action> actions) throws Exception {
         DoActionTag doa = getFirstActionTag();
         doa.setActionBytes(Action.actionsToBytes(actions, true, swf.version));
         HighlightedTextWriter writer = new HighlightedTextWriter(new CodeFormatting(), false);
@@ -188,6 +193,113 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
         String result = decompilePCode("ConstantPool \"value\"\n"
                 + "Push constant0, constant7\nSetVariable\nEnd\n");
         Assert.assertEquals(result, "value = §§constant(7);");
+    }
+
+    @DataProvider(name = "opaqueInitializerTypes")
+    public Object[][] opaqueInitializerTypes() {
+        return new Object[][]{{"InitObject"}, {"InitArray"}};
+    }
+
+    private ActionList parseMultipleConstantPools(String pcode, String[][] pools) throws Exception {
+        // ASMParser normally merges all ConstantPool directives into one.
+        // Replace equal-sized placeholders to retain the individual pools and
+        // the already resolved jump offsets.
+        Map<String, ActionConstantPool> replacements = new HashMap<>();
+        for (int i = 0; i < pools.length; i++) {
+            ActionConstantPool pool = new ActionConstantPool(Arrays.asList(pools[i]), swf.getCharset());
+            pool.updateLength();
+            String marker = String.join("", Collections.nCopies(pool.getTotalActionLength() - 5, Character.toString((char) ('A' + i))));
+            replacements.put(marker, pool);
+            pcode = pcode.replace("POOL" + i, "Push \"" + marker + "\"");
+        }
+        ActionList actions = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        for (int i = 0; i < actions.size(); i++) {
+            Action action = actions.get(i);
+            if (action instanceof ActionPush && ((ActionPush) action).values.size() == 1) {
+                ActionConstantPool pool = replacements.get(((ActionPush) action).values.get(0));
+                if (pool != null) {
+                    Assert.assertEquals(pool.getTotalActionLength(), action.getTotalActionLength());
+                    pool.setAddress(action.getAddress());
+                    actions.set(i, pool);
+                }
+            }
+        }
+        return actions;
+    }
+
+    @Test(dataProvider = "opaqueInitializerTypes", timeOut = 10000)
+    public void testLocalPoolPrunesHugeUnreachableInitializer(String initializer) throws Exception {
+        ActionList actions = parseMultipleConstantPools("POOL0\n"
+                + "Push \"external\"\nGetVariable\nTrace\n"
+                + "Push constant0\nIf selected\nPush 305414622\n" + initializer + "\n"
+                + "selected: Push constant1\nTrace\n"
+                + "Push \"condition\"\nGetVariable\nIf done\n"
+                + "POOL1\nPush constant0\nTrace\ndone: End\n", new String[][]{{"selected", "last"}, {"alternate"}});
+        String result = decompileActions(actions);
+        Assert.assertEquals(result, "trace(external);\ntrace(\"last\");\nif(!condition)\n{\n   trace(\"alternate\");\n}");
+    }
+
+    @Test
+    public void testLocalPoolIsUnknownAfterJoiningDifferentPools() throws Exception {
+        String pcode = "Push \"condition\"\nGetVariable\nIf alternate\n"
+                + "POOL0\nJump joined\n"
+                + "alternate: POOL1\n"
+                + "joined: Push constant0\nIf selected\nPush \"false path\"\nTrace\nJump done\n"
+                + "selected: Push \"true path\"\nTrace\ndone: End\n";
+        ActionList actions = parseMultipleConstantPools(pcode, new String[][]{{""}, {"nonempty"}});
+        new ActionDeobfuscator().actionListParsed(actions, swf);
+        Assert.assertTrue(actions.stream().anyMatch(a -> a instanceof ActionPush && ((ActionPush) a).values.contains("false path")));
+        Assert.assertTrue(actions.stream().anyMatch(a -> a instanceof ActionPush && ((ActionPush) a).values.contains("true path")));
+    }
+
+    @Test
+    public void testLocalPoolIsUnknownAfterFrameLoadingGuard() throws Exception {
+        String pcode = "POOL0\nWaitForFrame 0, 1\nPOOL1\n"
+                + "Push constant0\nIf selected\nPush \"false path\"\nTrace\nJump done\n"
+                + "selected: Push \"true path\"\nTrace\ndone: End\n";
+        ActionList actions = parseMultipleConstantPools(pcode, new String[][]{{""}, {"nonempty"}});
+        new ActionDeobfuscator().actionListParsed(actions, swf);
+        Assert.assertEquals(actions.stream().filter(a -> a instanceof com.jpexs.decompiler.flash.action.swf4.ActionIf).count(), 1L);
+        Assert.assertTrue(actions.stream().anyMatch(a -> a instanceof ActionPush && ((ActionPush) a).values.contains("false path")));
+        Assert.assertTrue(actions.stream().anyMatch(a -> a instanceof ActionPush && ((ActionPush) a).values.contains("true path")));
+    }
+
+    @Test
+    public void testKnownPoolReachesIndexedConditionAfterUnknownBranch() throws Exception {
+        ActionList actions = parseMultipleConstantPools("POOL0\n"
+                + "Push \"condition\"\nGetVariable\nIf alternate\nPush constant2\nTrace\nJump done\n"
+                + "alternate: Push \"object\"\nGetVariable\nPush constant1\n"
+                + "Push constant0\nIf selected\nPOOL1\nJump done\n"
+                + "selected: GetMember\nTrace\ndone: End\n",
+                new String[][]{{"selected", "value", "tail"}, {"decoy"}});
+        String result = decompileActions(actions);
+        Assert.assertTrue(result.contains("trace(object.value);"), result);
+        Assert.assertTrue(result.contains("trace(\"tail\");"), result);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertFalse(result.contains("decoy"), result);
+    }
+
+    @Test
+    public void testPoolRepairKeepsThePoolAtEachQueuedBranch() throws Exception {
+        ActionList actions = parseMultipleConstantPools("POOL0\n"
+                + "Push \"condition\"\nGetVariable\nIf alternate\n"
+                + "POOL1\nPush constant0\nTrace\nJump done\n"
+                + "alternate: Push constant1\nTrace\ndone: End\n",
+                new String[][]{{"original", "name"}, {"decoy"}});
+        ActionListReader.fixConstantPools(null, actions);
+        int indexedPushes = 0;
+        for (Action action : actions) {
+            if (!(action instanceof ActionPush)) {
+                continue;
+            }
+            ActionPush push = (ActionPush) action;
+            if (push.values.size() == 1 && push.values.get(0) instanceof ConstantIndex) {
+                int index = ((ConstantIndex) push.values.get(0)).index;
+                Assert.assertEquals(push.constantPool.get(index), index == 0 ? "decoy" : "name");
+                indexedPushes++;
+            }
+        }
+        Assert.assertEquals(indexedPushes, 2);
     }
 
     @Test

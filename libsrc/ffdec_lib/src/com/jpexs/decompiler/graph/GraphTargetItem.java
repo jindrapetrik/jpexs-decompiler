@@ -37,6 +37,7 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.Stack;
@@ -48,6 +49,8 @@ import java.util.Stack;
  * @author JPEXS
  */
 public abstract class GraphTargetItem implements Serializable, Cloneable {
+
+    private static final ThreadLocal<IdentityHashMap<GraphTargetItem, Boolean>> SIDE_EFFECT_CHECK = new ThreadLocal<>();
 
     //Precedence levels
     public static final int PRECEDENCE_PRIMARY = 0;
@@ -618,16 +621,47 @@ public abstract class GraphTargetItem implements Serializable, Cloneable {
      */
     public boolean hasSideEffect() {
         Reference<Boolean> ref = new Reference<>(false);
-        visitRecursively(new AbstractGraphTargetVisitor() {
+        // Each child checks its own descendants. Recursively visiting them
+        // here as well repeats the same work at every level of the expression.
+        visit(new AbstractGraphTargetVisitor() {
             @Override
             public boolean visit(GraphTargetItem item) {
-                if (item.hasSideEffect()) {
+                if (!ref.getVal() && item != null && hasSideEffect(item)) {
                     ref.setVal(Boolean.TRUE);
                 }
-                return true;
+                return false;
             }
         });
         return ref.getVal();
+    }
+
+    /**
+     * Checks a child once per query, including shared expression subgraphs.
+     * The cache is discarded after the query because expressions are mutable.
+     *
+     * @param item Child expression
+     * @return Whether the child has side effects
+     */
+    protected static boolean hasSideEffect(GraphTargetItem item) {
+        IdentityHashMap<GraphTargetItem, Boolean> checked = SIDE_EFFECT_CHECK.get();
+        boolean outermost = checked == null;
+        if (outermost) {
+            checked = new IdentityHashMap<>();
+            SIDE_EFFECT_CHECK.set(checked);
+        }
+        try {
+            Boolean result = checked.get(item);
+            if (result == null) {
+                checked.put(item, false);
+                result = item.hasSideEffect();
+                checked.put(item, result);
+            }
+            return result;
+        } finally {
+            if (outermost) {
+                SIDE_EFFECT_CHECK.remove();
+            }
+        }
     }
 
     /**
