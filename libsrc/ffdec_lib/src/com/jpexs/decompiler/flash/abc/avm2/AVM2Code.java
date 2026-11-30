@@ -4108,6 +4108,9 @@ public class AVM2Code implements Cloneable {
         // Targets at a removed instruction map to the next surviving instruction.
         // Include the end of the code for exception ranges and trailing removals.
         for (AVM2Instruction ins : code) {
+            if (ins.isIgnored()) {
+                continue;
+            }
             if (ins.definition instanceof IfTypeIns || ins.definition instanceof LookupSwitchIns) {
                 for (long target : ins.getOffsets()) {
                     if (Arrays.binarySearch(addresses, target) < 0) {
@@ -4140,6 +4143,11 @@ public class AVM2Code implements Cloneable {
 
             @Override
             public int updateOperandOffset(long insAddr, long targetAddress, int offset) {
+                // Targets of instructions that will disappear cannot affect
+                // the surviving code, and may not be instruction boundaries.
+                if (insAddr != -1 && code.get(Arrays.binarySearch(addresses, insAddr)).isIgnored()) {
+                    return offset;
+                }
                 return offset + shift(insAddr) - shift(targetAddress);
             }
         }, body);

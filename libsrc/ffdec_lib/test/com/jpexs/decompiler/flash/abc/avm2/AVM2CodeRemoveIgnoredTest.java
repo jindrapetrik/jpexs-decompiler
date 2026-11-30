@@ -24,12 +24,31 @@ import com.jpexs.decompiler.flash.abc.types.MethodBody;
 import java.util.List;
 import java.util.Random;
 import org.testng.Assert;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
  * Compare bulk removal with the original individual offset updates.
  */
 public class AVM2CodeRemoveIgnoredTest {
+
+    private static class CountingInstruction extends AVM2Instruction {
+
+        private final long[] updates;
+
+        CountingInstruction(long address, int opcode, int[] operands, long[] updates) {
+            super(address, opcode, operands);
+            this.updates = updates;
+        }
+
+        @Override
+        public void setAddress(long address) {
+            if (updates != null) {
+                updates[0]++;
+            }
+            super.setAddress(address);
+        }
+    }
 
     private AVM2Code createCode() {
         AVM2Code code = new AVM2Code();
@@ -176,5 +195,71 @@ public class AVM2CodeRemoveIgnoredTest {
         code.code.get(1).setIgnored(true, 0);
         code.code.get(2).setAddress(code.code.get(2).getAddress() + 1);
         compareWithIndividualRemoval(code, null);
+    }
+
+    @Test
+    public void testIgnoredInvalidTargetsMatchIndividualRemoval() throws InterruptedException {
+        for (int mask = 0; mask < 256; mask++) {
+            AVM2Code code = createCode();
+            for (int i = 0; i < code.code.size(); i++) {
+                AVM2Instruction ins = code.code.get(i);
+                ins.setIgnored((mask & (1 << i)) != 0, 0);
+                if (!ins.isIgnored()) {
+                    continue;
+                }
+                if (ins.definition instanceof LookupSwitchIns) {
+                    ins.operands[0] = (int) (1 - ins.getAddress());
+                    ins.operands[2] = (int) (-10 - ins.getAddress());
+                    ins.operands[3] = (int) (100 - ins.getAddress());
+                } else if (ins.definition instanceof IfTypeIns) {
+                    setTarget(ins, 1); // Inside the first jump's operand.
+                }
+            }
+            compareWithIndividualRemoval(code, body(0, (int) code.getEndOffset(), (int) code.code.get(7).getAddress()));
+        }
+    }
+
+    @DataProvider(name = "ignoredBranchOpcodes")
+    public Object[][] ignoredBranchOpcodes() {
+        return new Object[][]{{0x10}, {0x11}, {0x1b}};
+    }
+
+    @Test(dataProvider = "ignoredBranchOpcodes")
+    public void testInvalidIgnoredBranchesDoNotCauseQuadraticOffsetUpdates(int opcode) throws InterruptedException {
+        for (boolean withExceptions : new boolean[]{false, true}) {
+            int count = 2000;
+            long[] updates = {0};
+            AVM2Code code = new AVM2Code();
+            AVM2Instruction entry = new CountingInstruction(0, 0x10, new int[]{0}, updates);
+            code.code.add(entry);
+            for (int i = 0; i < count; i++) {
+                long address = code.getEndOffset();
+                int offset = (int) (1 - address);
+                int[] operands = opcode == 0x1b ? new int[]{offset, 0, offset}
+                        : new int[]{offset - 4};
+                AVM2Instruction ignored = new CountingInstruction(address, opcode, operands, updates);
+                ignored.setIgnored(true, 0);
+                code.code.add(ignored);
+            }
+            AVM2Instruction target = new CountingInstruction(code.getEndOffset(), 0x47, null, updates);
+            code.code.add(target);
+            setTarget(entry, target.getAddress());
+            MethodBody body = withExceptions ? body(0, (int) code.getEndOffset(), (int) target.getAddress()) : null;
+            updates[0] = 0;
+
+            code.removeIgnored(body);
+
+            Assert.assertTrue(updates[0] <= 4L * (count + 2), "Offset updates must be linear: " + updates[0]);
+            Assert.assertEquals(code.code.size(), 2);
+            Assert.assertSame(code.code.get(0), entry);
+            Assert.assertSame(code.code.get(1), target);
+            Assert.assertEquals(entry.operands[0], 0);
+            Assert.assertEquals(target.getAddress(), 4L);
+            if (body != null) {
+                Assert.assertEquals(body.exceptions[0].start, 0);
+                Assert.assertEquals(body.exceptions[0].end, 5);
+                Assert.assertEquals(body.exceptions[0].target, 4);
+            }
+        }
     }
 }
