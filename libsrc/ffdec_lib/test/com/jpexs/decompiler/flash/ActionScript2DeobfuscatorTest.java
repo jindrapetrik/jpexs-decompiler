@@ -476,6 +476,42 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
         Assert.assertEquals(recompile(result).trim().replace("\r\n", "\n"), result);
     }
 
+    private String loopWithForwardConditionEntry(String body) {
+        return "Push true\nNot\nIf decoy\nJump init\ndecoy: Push \"decoy\"\nTrace\nJump done\n"
+                + "init: Push \"i\", 0\nSetVariable\nJump condition\n"
+                + "increment: Push \"i\", \"i\"\nGetVariable\nIncrement\nSetVariable\n"
+                + "condition: Push \"i\"\nGetVariable\nPush 4\nLess2\nNot\nIf done\n"
+                + body + "Jump increment\ndone: End\n";
+    }
+
+    @Test(dataProvider = "liveLoopBodies")
+    public void testForwardEntryToLiveLoopConditionIsNotPeeled(String body, String source) throws Exception {
+        String result = decompilePCode(loopWithForwardConditionEntry("Push \"clip\", \"i\"\nGetVariable\nAdd2\n" + body));
+        Assert.assertEquals(result, "i = 0;\nwhile(i < 4)\n{\n   " + source + "\n   i++;\n}");
+        Assert.assertEquals(recompile(result).trim().replace("\r\n", "\n"), result);
+    }
+
+    @Test
+    public void testForwardEntryToLoopKeepsDynamicReceiver() throws Exception {
+        String body = "Push \"_root.items.item_\", \"i\"\nGetVariable\nToString\nAdd2\nGetVariable\n"
+                + "Push \"_visible\"\nGetMember\nIf visible\nPush \"allVisible\", false\nSetVariable\nvisible:\n";
+        String result = decompilePCode(loopWithForwardConditionEntry(body));
+        Assert.assertEquals(result, "i = 0;\nwhile(i < 4)\n{\n"
+                + "   if(!eval(\"_root.items.item_\" + String(i))._visible)\n   {\n      allVisible = false;\n   }\n   i++;\n}");
+        Assert.assertEquals(recompile(result).trim().replace("\r\n", "\n"), result);
+    }
+
+    @Test
+    public void testForwardEntryExecutesEveryLoopIterationOnce() throws Exception {
+        String pcode = loopWithForwardConditionEntry("Push \"clip\", \"i\"\nGetVariable\nAdd2\nTrace\n");
+        ActionList original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        Map<String, Object> expected = executeInitialization(original);
+        Assert.assertEquals(expected.get("traces"), Arrays.asList("clip0", "clip1", "clip2", "clip3"));
+        ActionList cleaned = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        new ActionDeobfuscator().actionListParsed(cleaned, swf);
+        Assert.assertEquals(executeInitialization(cleaned), expected);
+    }
+
     @Test
     public void testPreservedLoopEntryExecutesEveryIterationOnce() throws Exception {
         ActionList original = ASMParser.parse(0, true, liveLoop("Trace\n"), swf.version, false, swf.getCharset(), swf.getSwfProfile());

@@ -509,14 +509,32 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         return true;
     }
 
-    /** Targets of backward edges are possible loop entries, regardless of byte offsets. */
+    /** Include forward entries into a loop, not just the targets of its backward edges. */
     private Set<ActionItem> getLoopHeaders(FastActionList actions) {
-        Set<ActionItem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        Set<ActionItem> headers = Collections.newSetFromMap(new IdentityHashMap<>());
+        Map<ActionItem, Integer> positions = new IdentityHashMap<>();
+        int position = 0;
         for (ActionItem item : actions) {
-            seen.add(item);
-            if (seen.contains(item.getJumpTarget())) {
-                headers.add(item.getJumpTarget());
+            positions.put(item, position++);
+        }
+        // Mark the union of backward-edge spans in linear time. Reachability
+        // from the proposed shortcut below verifies whether an entry survives.
+        int[] spans = new int[positions.size() + 1];
+        position = 0;
+        for (ActionItem item : actions) {
+            Integer target = positions.get(item.getJumpTarget());
+            if (target != null && target <= position) {
+                spans[target]++;
+                spans[position + 1]--;
+            }
+            position++;
+        }
+        Set<ActionItem> headers = Collections.newSetFromMap(new IdentityHashMap<>());
+        int activeSpans = 0;
+        position = 0;
+        for (ActionItem item : actions) {
+            activeSpans += spans[position++];
+            if (activeSpans > 0 && item.isJumpTarget()) {
+                headers.add(item);
             }
         }
         return headers;
