@@ -545,7 +545,9 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             List<ExecutionResult> loopEntries) throws InterruptedException {
         Set<ActionItem> headers = Collections.newSetFromMap(new IdentityHashMap<>());
         for (ExecutionResult entry : loopEntries) {
-            if (entry.instructionsProcessed < result.instructionsProcessed) {
+            // Replacing the header itself redirects every incoming edge, so
+            // its simplified prefix runs on every iteration, not just the first.
+            if (entry.item != start && entry.instructionsProcessed < result.instructionsProcessed) {
                 headers.add(entry.item);
             }
         }

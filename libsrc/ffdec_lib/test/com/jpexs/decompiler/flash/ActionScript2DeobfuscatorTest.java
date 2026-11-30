@@ -512,6 +512,36 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
         Assert.assertEquals(executeInitialization(cleaned), expected);
     }
 
+    @DataProvider(name = "opaqueLoopEntryConditions")
+    public Object[][] opaqueLoopEntryConditions() {
+        return new Object[][]{{"Push true\n"}, {"Push false\nNot\n"}};
+    }
+
+    @Test(dataProvider = "opaqueLoopEntryConditions")
+    public void testOpaqueBranchAtLiveLoopEntryIsStillFolded(String condition) throws Exception {
+        String pcode = "Push \"i\", 0\nSetVariable\nloop: " + condition + "If condition\n"
+                + "Push \"unreachable\"\nTrace\nJump done\n"
+                + "condition: Push \"i\"\nGetVariable\nPush \"limit\"\nGetVariable\nLess2\nNot\nIf done\n"
+                + "Push \"i\"\nGetVariable\nPush false\nIf decoy\nJump print\n"
+                + "decoy: Push \"unreachable\"\nTrace\n"
+                + "print: Trace\nPush \"i\", \"i\"\nGetVariable\nIncrement\nSetVariable\nJump loop\n"
+                + "done: Push \"after\"\nTrace\nEnd\n";
+        String result = decompilePCode(pcode);
+        Assert.assertEquals(result, "i = 0;\nwhile(i < limit)\n{\n   trace(i);\n   i++;\n}\ntrace(\"after\");");
+        Assert.assertEquals(recompile(result).trim().replace("\r\n", "\n"), result);
+
+        ActionList cleaned = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        new ActionDeobfuscator().actionListParsed(cleaned, swf);
+        Assert.assertEquals(cleaned.stream().filter(a -> a instanceof com.jpexs.decompiler.flash.action.swf4.ActionIf).count(), 1L);
+        // Supply the external bound only for execution, after deobfuscation.
+        // Execute the original and the cleaned loop with the same external input.
+        Map<String, Object> initial = new HashMap<>();
+        initial.put("limit", 3L);
+        ActionList original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        Assert.assertEquals(executeInitialization(cleaned, initial), executeInitialization(original, initial));
+        Assert.assertEquals(executeInitialization(cleaned, initial).get("traces"), Arrays.asList(0L, 1.0, 2.0, "after"));
+    }
+
     @Test
     public void testPreservedLoopEntryExecutesEveryIterationOnce() throws Exception {
         ActionList original = ASMParser.parse(0, true, liveLoop("Trace\n"), swf.version, false, swf.getCharset(), swf.getSwfProfile());
@@ -547,8 +577,13 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
     }
 
     private Map<String, Object> executeInitialization(List<Action> actions) {
+        return executeInitialization(actions, Collections.emptyMap());
+    }
+
+    private Map<String, Object> executeInitialization(List<Action> actions, Map<String, Object> initial) {
         Action.setActionsAddresses(actions, 0);
         LocalDataArea local = new LocalDataArea(null);
+        local.localVariables.putAll(initial);
         List<Object> traces = new ArrayList<>();
         int steps = 0;
         for (int ip = 0; ip < actions.size();) {
