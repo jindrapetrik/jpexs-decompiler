@@ -23,6 +23,7 @@ import com.jpexs.decompiler.flash.IdentifiersDeobfuscation;
 import com.jpexs.decompiler.flash.action.as2.ActionScript2ClassDetector;
 import com.jpexs.decompiler.flash.action.as2.Trait;
 import com.jpexs.decompiler.flash.action.model.CloneSpriteActionItem;
+import com.jpexs.decompiler.flash.action.model.DefineLocalActionItem;
 import com.jpexs.decompiler.flash.action.model.DirectValueActionItem;
 import com.jpexs.decompiler.flash.action.model.EnumerateActionItem;
 import com.jpexs.decompiler.flash.action.model.EnumeratedValueActionItem;
@@ -128,6 +129,12 @@ public class ActionGraph extends Graph {
     private final Set<String> labelsOfRemovedGotos = new HashSet<>();
 
     private ActionRegisterUsage registerUsage;
+
+    private Reference<Integer> maxTempIndex;
+
+    private List<GraphTargetItem> frameLoadedScope;
+
+    private Set<String> frameLoadedReservedNames;
 
     /**
      * Inside DoInitAction
@@ -424,6 +431,7 @@ public class ActionGraph extends Graph {
      */
     @Override
     public void finalProcessStack(TranslateStack stack, List<GraphTargetItem> output, String path) {
+        frameLoadedScope = output;
     }
 
     @Override
@@ -751,14 +759,50 @@ public class ActionGraph extends Graph {
                     || body.size() != 2 || !(body.get(0) instanceof PopItem)
                     || ((PopItem) body.get(0)).resolvedValue != null
                     || !hasFrameLoadedBooleanValue(body.get(1) instanceof PushItem ? body.get(1).value : body.get(1), true)
-                    || !(condition instanceof PopItem) || ((PopItem) condition).resolvedValue != null
-                    || (branch.onFalse != null && !branch.onFalse.isEmpty())) {
+                    || !(condition instanceof PopItem) || ((PopItem) condition).resolvedValue != null) {
+                continue;
+            }
+            if (branch.onFalse != null && !branch.onFalse.isEmpty()) {
+                // ifFrameLoaded has no else syntax. Materialize the stack flag
+                // once, then keep both branches of the ordinary if unchanged.
+                GraphTargetItem name = new DirectValueActionItem(allocateFrameLoadedFlag());
+                GraphTargetItem saved = list.get(i).value;
+                GraphTargetItem replacement = body.get(1) instanceof PushItem ? body.get(1).value : body.get(1);
+                list.set(i, new DefineLocalActionItem(saved.getSrc(), saved.getLineStartItem(), name, saved));
+                body.clear();
+                body.add(new SetVariableActionItem(replacement.getSrc(), replacement.getLineStartItem(), name, replacement));
+                branch.expression = new GetVariableActionItem(condition.getSrc(), condition.getLineStartItem(), name);
                 continue;
             }
             list.set(i, new IfFrameLoadedActionItem(loaded.getFrame(), branch.onTrue, loaded.getSrc(), loaded.getLineStartItem()));
             list.remove(i + 1);
             list.remove(i + 1);
         }
+    }
+
+    private String allocateFrameLoadedFlag() {
+        if (frameLoadedReservedNames == null) {
+            frameLoadedReservedNames = new HashSet<>();
+            AbstractGraphTargetVisitor visitor = new AbstractGraphTargetVisitor() {
+                @Override
+                public boolean visit(GraphTargetItem item) {
+                    if (item instanceof DirectValueActionItem && ((DirectValueActionItem) item).isString()) {
+                        frameLoadedReservedNames.add(((DirectValueActionItem) item).getAsString());
+                    }
+                    return true;
+                }
+            };
+            for (GraphTargetItem item : frameLoadedScope) {
+                visitor.visit(item);
+                item.visitRecursively(visitor);
+            }
+        }
+        String name;
+        do {
+            maxTempIndex.setVal(maxTempIndex.getVal() + 1);
+            name = "_temp_" + maxTempIndex.getVal();
+        } while (!frameLoadedReservedNames.add(name));
+        return name;
     }
 
     private boolean isCachedTemporary(GraphTargetItem item, int index) {
@@ -1293,6 +1337,7 @@ public class ActionGraph extends Graph {
      */
     @Override
     public List<GraphTargetItem> translate(BaseLocalData localData, int staticOperation, String path) throws InterruptedException {
+        maxTempIndex = localData.maxTempIndex;
         List<GraphTargetItem> ret = super.translate(localData, staticOperation, path);
         if (insideDoInitAction && !insideFunction) {
             ActionScript2ClassDetector detector = new ActionScript2ClassDetector();

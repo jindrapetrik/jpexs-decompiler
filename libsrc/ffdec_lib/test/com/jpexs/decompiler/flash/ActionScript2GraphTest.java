@@ -710,6 +710,56 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result), result);
     }
 
+    @DataProvider(name = "frameLoadedElseChecks")
+    public Object[][] frameLoadedElseChecks() {
+        return new Object[][]{
+            {"WaitForFrame 21, 2\n", false}, {"WaitForFrame 21, 2\n", true},
+            {"Push 22\nWaitForFrame2 2\n", false}, {"Push 22\nWaitForFrame2 2\n", true}
+        };
+    }
+
+    @Test(dataProvider = "frameLoadedElseChecks")
+    public void testFrameLoadedBooleanBranchWithElse(String wait, boolean deobfuscate) throws Exception {
+        boolean previous = Configuration.autoDeobfuscate.get();
+        Configuration.autoDeobfuscate.set(deobfuscate);
+        try {
+            String result = decompilePcode("Push false\n" + wait + "Pop\nPush true\nNot\nIf unloaded\n"
+                    + "Push 0, \"play\"\nCallFunction\nPop\nJump done\n"
+                    + "unloaded: GotoFrame 0\nPlay\ndone: Push \"after\"\nTrace\n");
+            Assert.assertEquals(result, "var _temp_1 = false;\nifFrameLoaded(22)\n{\n   _temp_1 = true;\n}\n"
+                    + "if(_temp_1)\n{\n   play();\n}\nelse\n{\n   gotoAndPlay(1);\n}\ntrace(\"after\");");
+            Assert.assertEquals(compileAndDecompile(result), result);
+        } finally {
+            Configuration.autoDeobfuscate.set(previous);
+        }
+    }
+
+    @Test
+    public void testFrameLoadedElseFlagsHaveDistinctNames() throws Exception {
+        String pcode = "";
+        for (int i = 0; i < 2; i++) {
+            pcode += "Push false\nWaitForFrame 21, 2\nPop\nPush true\nNot\nIf unloaded" + i + "\n"
+                    + "Push \"loaded\"\nTrace\nJump done" + i + "\n"
+                    + "unloaded" + i + ": Push \"unloaded\"\nTrace\ndone" + i + ":\n";
+        }
+        String result = decompilePcode(pcode);
+        Assert.assertTrue(result.contains("var _temp_1 = false;"), result);
+        Assert.assertTrue(result.contains("var _temp_2 = false;"), result);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
+    @Test
+    public void testFrameLoadedElseFlagDoesNotShadowExistingName() throws Exception {
+        String result = decompilePcode("Push false\nWaitForFrame 21, 2\nPop\nPush true\nNot\nIf unloaded\n"
+                + "Push \"_temp_1\"\nGetVariable\nTrace\nJump done\n"
+                + "unloaded: Stop\ndone:\n");
+        Assert.assertTrue(result.startsWith("var _temp_2 = false;"), result);
+        Assert.assertTrue(result.contains("trace(_temp_1);"), result);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
     @Test
     public void testOtherFrameLoadedStackValuesAreNotFolded() throws Exception {
         String result = decompilePcode("Push false\nWaitForFrame 22, 2\nPop\nPush false\n"
