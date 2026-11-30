@@ -593,6 +593,16 @@ public class FastActionList implements Collection<ActionItem> {
 
         updateReachableFlags(null, null);
 
+        // No reachable instruction can jump to an unreachable one. Detach the
+        // dead jumps first, so deleting a long dead block does not repeatedly
+        // retarget every incoming dead jump to the next item in that block.
+        do {
+            if (item.reachable == 0) {
+                item.removeJumpTarget();
+            }
+            item = item.next;
+        } while (item != firstItem);
+
         do {
             if (item.reachable == 0) {
                 item = removeItem(item);
