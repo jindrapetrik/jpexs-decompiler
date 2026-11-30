@@ -306,7 +306,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         ExecutionResult result = new ExecutionResult();
         FastActionListIterator iterator = actions.iterator();
         ActionItem entry = iterator.next();
-        executeActions(entry, localData, getConstantPool(actions), result, fakeFunctions, true, true);
+        executeActions(entry, localData, getConstantPool(actions), result, fakeFunctions, true, true, getLoopHeaders(actions));
         if (result.item != null && result.resultValue == null) {
             replaceExecutionResult(actions, iterator, entry, result, false);
         }
@@ -325,6 +325,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             pending.add(actions.first());
         }
         Map<ActionItem, ActionConstantPool> pools = getKnownConstantPools(actions);
+        Set<ActionItem> loopHeaders = getLoopHeaders(actions);
         LocalDataArea localData = new LocalDataArea(new Stage(null), true);
         localData.stack = new FixItemCounterStack();
         ExecutionResult result = new ExecutionResult();
@@ -341,7 +342,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             // Only fold a new, self-contained constant prefix after them.
             localData.checkStackSize = true;
             result.clear();
-            ActionItem stoppedAt = executeActions(item, localData, pools.get(item), result, fakeFunctions, false, false);
+            ActionItem stoppedAt = executeActions(item, localData, pools.get(item), result, fakeFunctions, false, false, loopHeaders);
             if (result.item != null && result.resultValue == null) {
                 FastActionListIterator iterator = actions.iterator();
                 iterator.next();
@@ -351,6 +352,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                     pending.clear();
                     pending.add(actions.first());
                     pools = getKnownConstantPools(actions);
+                    loopHeaders = getLoopHeaders(actions);
                     continue;
                 }
             }
@@ -390,6 +392,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         actions.removeZeroJumps();
 
         Map<ActionItem, ActionConstantPool> pools = getKnownConstantPools(actions);
+        Set<ActionItem> loopHeaders = getLoopHeaders(actions);
         LocalDataArea localData = new LocalDataArea(new Stage(null), true);
         localData.stack = new FixItemCounterStack();
         ExecutionResult result = new ExecutionResult();
@@ -421,7 +424,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
              */
             localData.checkStackSize = !first; //this enables popping undefineds
 
-            executeActions(actionItem, localData, pools.get(actionItem), result, fakeFunctions, useVariables, first);
+            executeActions(actionItem, localData, pools.get(actionItem), result, fakeFunctions, useVariables, first, loopHeaders);
 
             if (result.item != null && result.resultValue == null) {
                 ret |= replaceExecutionResult(actions, iterator, actionItem, result, true);
@@ -436,17 +439,18 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
 
     private boolean replaceExecutionResult(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result, boolean allActionsReachable) throws InterruptedException {
         if (result.trailingResult != null
-                && replaceExecutionResultCandidate(actions, iterator, actionItem, result.trailingResult, allActionsReachable)) {
+                && replaceExecutionResultCandidate(actions, iterator, actionItem, result.trailingResult, allActionsReachable, result.loopEntries)) {
             return true;
         }
-        if (replaceExecutionResultCandidate(actions, iterator, actionItem, result, allActionsReachable)) {
+        if (replaceExecutionResultCandidate(actions, iterator, actionItem, result, allActionsReachable, result.loopEntries)) {
             return true;
         }
         return result.stackOnlyResult != null
-                && replaceExecutionResultCandidate(actions, iterator, actionItem, result.stackOnlyResult, allActionsReachable);
+                && replaceExecutionResultCandidate(actions, iterator, actionItem, result.stackOnlyResult, allActionsReachable, result.loopEntries);
     }
 
-    private boolean replaceExecutionResultCandidate(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result, boolean allActionsReachable) throws InterruptedException {
+    private boolean replaceExecutionResultCandidate(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result, boolean allActionsReachable, List<ExecutionResult> loopEntries) throws InterruptedException {
+        result = preserveLoopEntry(actions, actionItem, result, loopEntries);
         // Count each literal as at least one instruction before constructing the replacement.
         int minReplacementCount = 1 + result.stack.size() + 3 * result.variables.size();
         if (result.constantPool != null) {
@@ -503,6 +507,68 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         actions.removeZeroJumps();
         iterator.setCurrent(prevItem.next.next);
         return true;
+    }
+
+    /** Targets of backward edges are possible loop entries, regardless of byte offsets. */
+    private Set<ActionItem> getLoopHeaders(FastActionList actions) {
+        Set<ActionItem> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<ActionItem> headers = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (ActionItem item : actions) {
+            seen.add(item);
+            if (seen.contains(item.getJumpTarget())) {
+                headers.add(item.getJumpTarget());
+            }
+        }
+        return headers;
+    }
+
+    /** Do not specialize a first iteration when the replacement still enters its cycle. */
+    private ExecutionResult preserveLoopEntry(FastActionList actions, ActionItem start, ExecutionResult result,
+            List<ExecutionResult> loopEntries) throws InterruptedException {
+        Set<ActionItem> headers = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (ExecutionResult entry : loopEntries) {
+            if (entry.instructionsProcessed < result.instructionsProcessed) {
+                headers.add(entry.item);
+            }
+        }
+        if (headers.isEmpty()) {
+            return result;
+        }
+        Set<ActionItem> reachable = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<ActionItem> pending = new ArrayDeque<>();
+        pending.add(result.item);
+        while (!pending.isEmpty()) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            ActionItem item = pending.removeLast();
+            if (!reachable.add(item)) {
+                continue;
+            }
+            if (item == start) {
+                // This outgoing edge will be replaced by the shortcut.
+                continue;
+            }
+            if (item.getJumpTarget() != null) {
+                pending.add(item.getJumpTarget());
+            }
+            if (!item.action.isExit() && !(item.action instanceof ActionJump) && item != actions.last()) {
+                pending.add(item.next);
+            }
+            if (item.action instanceof GraphSourceItemContainer) {
+                for (ActionItem last : item.getContainerLastActions()) {
+                    if (last != null && last != actions.last()) {
+                        pending.add(last.next);
+                    }
+                }
+            }
+        }
+        for (ExecutionResult entry : loopEntries) {
+            if (headers.contains(entry.item) && reachable.contains(entry.item)) {
+                return entry;
+            }
+        }
+        return result;
     }
 
     private static boolean isLiteralPushValue(Object value) {
@@ -701,6 +767,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         LocalDataArea localData = new LocalDataArea(new Stage(null));
         localData.stack = new FixItemCounterStack();
         ExecutionResult result = new ExecutionResult();
+        Set<ActionItem> loopHeaders = getLoopHeaders(actions);
         for (ActionItem actionItem : actions) {
             Action action = actionItem.action;
             if (action instanceof ActionDefineFunction) {
@@ -714,7 +781,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                     result.clear();
                     if (markContainerActions(actionItem, actions)) {
                         localData.clear();
-                        executeActions(actionItem.next, localData, null, result, null, true, false);
+                        executeActions(actionItem.next, localData, null, result, null, true, false, loopHeaders);
                         if (isLiteralPushValue(result.resultValue)) {
                             results.put(def.functionName, result.resultValue);
                             actions.removeIncludedActions();
@@ -773,10 +840,11 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
      * @param fakeFunctions Fake functions
      * @param useVariables Use variables
      * @param startsAtScriptEntry Whether execution starts at the script entry
+     * @param loopHeaders Possible loop entries
      * @return First action not executed, or the final action when execution ends
      * @throws InterruptedException On interrupt
      */
-    private ActionItem executeActions(ActionItem item, LocalDataArea localData, ActionConstantPool constantPool, ExecutionResult result, Map<String, Object> fakeFunctions, boolean useVariables, boolean startsAtScriptEntry) throws InterruptedException {
+    private ActionItem executeActions(ActionItem item, LocalDataArea localData, ActionConstantPool constantPool, ExecutionResult result, Map<String, Object> fakeFunctions, boolean useVariables, boolean startsAtScriptEntry, Set<ActionItem> loopHeaders) throws InterruptedException {
         if (item.action.isExit()) {
             return item;
         }
@@ -794,6 +862,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         boolean jumpedHere = true;
         boolean jumpFound = false;
         boolean pushDuplicateBefore = false;
+        Set<ActionItem> enteredLoops = new HashSet<>();
         while (true) {
             if (item.isExcluded()) {
                 break;
@@ -801,6 +870,14 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             
             if (instructionsProcessed > executionLimit) {
                 break;
+            }
+
+            if (loopHeaders.contains(item) && stack.allItemsFixed() && enteredLoops.add(item)) {
+                ExecutionResult entry = new ExecutionResult();
+                entry.defines.addAll(result.defines);
+                captureExecutionResult(item, localData, entry, instructionsProcessed, skippedInstructions,
+                        skippedInstructionsUnknown ? Integer.MAX_VALUE : skippedInstructions, lastConstantPool);
+                result.loopEntries.add(entry);
             }
 
             Action action = item.action;
@@ -1076,6 +1153,8 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
 
         public ExecutionResult trailingResult;
 
+        public List<ExecutionResult> loopEntries = new ArrayList<>();
+
         public void clear() {
             item = null;
             instructionsProcessed = 0;
@@ -1088,6 +1167,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             defines.clear();
             stackOnlyResult = null;
             trailingResult = null;
+            loopEntries.clear();
         }
     }
 }

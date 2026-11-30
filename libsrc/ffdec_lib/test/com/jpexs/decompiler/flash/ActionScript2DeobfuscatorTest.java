@@ -452,6 +452,54 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
                 + "done: End\n";
     }
 
+    @DataProvider(name = "liveLoopBodies")
+    public Object[][] liveLoopBodies() {
+        return new Object[][]{
+            {"RemoveSprite\n", "removeMovieClip(\"clip\" + i);"},
+            {"Trace\n", "trace(\"clip\" + i);"},
+            {"Push 1, \"consume\"\nCallFunction\nPop\n", "consume(\"clip\" + i);"},
+            {"Push \"_blank\"\nGetURL2 false, false, 0\n", "getURL(\"clip\" + i,\"_blank\");"}
+        };
+    }
+
+    private String liveLoop(String body) {
+        return "Push true\nNot\nIf decoy\nJump init\ndecoy: Push \"decoy\"\nTrace\nJump done\n"
+                + "init: Push \"i\", 0\nSetVariable\nloop: Push \"i\"\nGetVariable\nPush 4\nLess2\nNot\nIf done\n"
+                + "Push \"clip\", \"i\"\nGetVariable\nAdd2\n" + body
+                + "Push \"i\", \"i\"\nGetVariable\nIncrement\nSetVariable\nJump loop\ndone: End\n";
+    }
+
+    @Test(dataProvider = "liveLoopBodies")
+    public void testFirstIterationOfLiveLoopIsNotPeeled(String body, String source) throws Exception {
+        String result = decompilePCode(liveLoop(body));
+        Assert.assertEquals(result, "i = 0;\nwhile(i < 4)\n{\n   " + source + "\n   i++;\n}");
+        Assert.assertEquals(recompile(result).trim().replace("\r\n", "\n"), result);
+    }
+
+    @Test
+    public void testPreservedLoopEntryExecutesEveryIterationOnce() throws Exception {
+        ActionList original = ASMParser.parse(0, true, liveLoop("Trace\n"), swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        Map<String, Object> expected = executeInitialization(original);
+        Assert.assertEquals(expected.get("traces"), Arrays.asList("clip0", "clip1", "clip2", "clip3"));
+        ActionList cleaned = ASMParser.parse(0, true, liveLoop("Trace\n"), swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        new ActionDeobfuscator().actionListParsed(cleaned, swf);
+        Assert.assertEquals(executeInitialization(cleaned), expected);
+    }
+
+    @Test
+    public void testFullySimulatedLoopCanStillBeFolded() throws Exception {
+        String pcode = "Push \"i\", 0\nSetVariable\nloop: Push \"i\"\nGetVariable\nPush 4\nLess2\nNot\nIf done\n"
+                + "Push \"i\", \"i\"\nGetVariable\nIncrement\nSetVariable\nJump loop\ndone: Push \"i\"\nGetVariable\nTrace\nEnd\n";
+        ActionList original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        Map<String, Object> expected = executeInitialization(original);
+        ActionList cleaned = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        new ActionDeobfuscator().actionListParsed(cleaned, swf);
+        Assert.assertEquals(executeInitialization(cleaned), expected);
+        String result = decompilePCode(pcode);
+        Assert.assertFalse(result.contains("while") || result.contains("§§"), result);
+        Assert.assertTrue(result.contains("trace(4);"), result);
+    }
+
     @Test
     public void testConstantPoolDispatcherBeforeGridInitialization() throws Exception {
         String pcode = new String(Files.readAllBytes(Paths.get("testdata/as2_deobfuscation/constant_pool_grid.pcode")), StandardCharsets.UTF_8);
