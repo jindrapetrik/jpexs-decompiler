@@ -110,6 +110,7 @@ aircontrols
 aircore
 airglobal
 airpath
+aisettings
 ajmp
 ALast
 ALayer
@@ -1062,7 +1063,6 @@ Ehigh
 eightynine
 eimages
 Eimantas
-EIndex
 Elimit
 elliot
 EMatch
@@ -1164,6 +1164,7 @@ extitle
 Extrahandling
 EXTRALIGHT
 ezb
+f's
 fai
 failonerror
 failureproperty
@@ -1842,6 +1843,7 @@ istep
 istrue
 istype
 istypelate
+it
 itemr
 itemtypes
 ITF
@@ -2419,12 +2421,11 @@ MYFRAME
 mygraph
 myhash
 myjson
-mynamespace
-myusernamespace
 myl
 mylongstring
 mymethod
 myname
+mynamespace
 myns
 mynull
 mynumber
@@ -2441,6 +2442,7 @@ mystvar
 mytypedobject
 myundefined
 myunknown
+myusernamespace
 myvargetonly
 myvarsetonly
 myvectorint
@@ -2795,7 +2797,7 @@ outputstream
 outrect
 outsidepart
 ovalue
-overapproximate
+Overapproximate
 PACKAGEINTERNALNS
 packagemapper
 PACKAGENAMESPACE
