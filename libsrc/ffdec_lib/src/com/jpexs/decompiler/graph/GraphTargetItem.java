@@ -711,6 +711,15 @@ public abstract class GraphTargetItem implements Serializable, Cloneable {
     protected static Double getResultAsNumber(GraphTargetItem item) {
         return (Double) evaluateSharedResult(item, true);
     }
+    
+    /**
+     * Computes EcmaScript result as number.
+     *
+     * @return EcmaScript result as number
+     */
+    public Double getResultAsNumber() {
+        return EcmaScript.toNumberAs2(getResult());
+    }
 
     private static Object evaluateSharedResult(GraphTargetItem item, boolean numeric) {
         ExpressionEvaluation evaluation = EXPRESSION_EVALUATION.get();
@@ -732,15 +741,6 @@ public abstract class GraphTargetItem implements Serializable, Cloneable {
                 EXPRESSION_EVALUATION.remove();
             }
         }
-    }
-
-    /**
-     * Computes EcmaScript result as number.
-     *
-     * @return EcmaScript result as number
-     */
-    public Double getResultAsNumber() {
-        return EcmaScript.toNumberAs2(getResult());
     }
 
     /**
