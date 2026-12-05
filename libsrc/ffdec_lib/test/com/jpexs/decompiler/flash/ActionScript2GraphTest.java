@@ -1753,6 +1753,41 @@ public class ActionScript2GraphTest {
         return new Object[][]{{true}, {false}};
     }
 
+    @DataProvider(name = "enumerationCompletionModes")
+    public Object[][] enumerationCompletionModes() {
+        return new Object[][]{{false, false}, {false, true}, {true, false}, {true, true}};
+    }
+
+    @Test(dataProvider = "enumerationCompletionModes")
+    public void testForInWithSharedTerminatingTail(boolean deobfuscate, boolean splitCondition) throws Exception {
+        String pcode = "DefineFunction \"check\", 0 {\n"
+                + "Push \"obj\"\nGetVariable\nEnumerate2\n"
+                + "loop: StoreRegister 0\nPush null\n"
+                + (splitCondition ? "Jump comparison\ncondition: If done\nJump body\ncomparison: Equals2\nJump condition\n"
+                        : "Equals2\nIf done\n")
+                + "body: Push \"key\", register0\nSetVariable\n"
+                + "Push \"route\"\nGetVariable\nNot\nIf other\n"
+                + "Push \"skip\"\nGetVariable\nIf loop\n"
+                + "Push \"first\"\nTrace\nJump cleanup\n"
+                + "other: Push \"skip\"\nGetVariable\nIf loop\n"
+                + "Push \"second\"\nTrace\n"
+                + "cleanup: Push \"cleanup\"\nTrace\n"
+                + "drain: Push null\nEquals2\nNot\nIf drain\ndone:\n}\n";
+        boolean oldDeobfuscate = Configuration.autoDeobfuscate.get();
+        String result;
+        Configuration.autoDeobfuscate.set(deobfuscate);
+        try {
+            result = decompilePcode(pcode);
+        } finally {
+            Configuration.autoDeobfuscate.set(oldDeobfuscate);
+        }
+        Assert.assertTrue(result.contains("for(key in obj)"), result);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertEquals(result.split("trace\\(\"cleanup\"\\)", -1).length - 1, 1, result);
+        Assert.assertTrue(Pattern.compile("trace\\(\"cleanup\"\\);\\s+break;").matcher(result).find(), result);
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
     @Test(dataProvider = "guardedVoidExitLoops")
     public void testForInWithSharedVoidExitAndFallthrough(boolean guarded) throws Exception {
         String pcode = "DefineFunction \"check\", 0 {\n"

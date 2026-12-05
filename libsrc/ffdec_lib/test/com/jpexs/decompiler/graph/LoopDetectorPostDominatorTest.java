@@ -37,6 +37,37 @@ import org.testng.annotations.Test;
 public class LoopDetectorPostDominatorTest {
 
     @Test
+    public void testConditionCompletionKeepsSharedTerminatingTailInsideLoop() throws InterruptedException {
+        GraphPart entry = new GraphPart(0, 0);
+        GraphPart header = new GraphPart(1, 1);
+        GraphPart condition = new GraphPart(2, 2);
+        GraphPart body = new GraphPart(3, 3);
+        GraphPart firstCheck = new GraphPart(4, 4);
+        GraphPart secondCheck = new GraphPart(5, 5);
+        GraphPart firstExit = new GraphPart(6, 6);
+        GraphPart secondExit = new GraphPart(7, 7);
+        GraphPart cleanup = new GraphPart(8, 8);
+        GraphPart done = new GraphPart(9, 9);
+        connect(entry, header);
+        connect(header, condition);
+        connect(condition, body, done);
+        connect(body, firstCheck, secondCheck);
+        connect(firstCheck, header, firstExit);
+        connect(secondCheck, header, secondExit);
+        connect(firstExit, cleanup);
+        connect(secondExit, cleanup);
+        connect(cleanup, done);
+        Set<GraphPart> parts = new LinkedHashSet<>(Arrays.asList(entry, header, condition, body,
+                firstCheck, secondCheck, firstExit, secondExit, cleanup, done));
+        List<Loop> loops = new ArrayList<>();
+        new LoopDetector(9).detectLoops(Collections.singletonList(entry), loops, Collections.emptyList(),
+                parts, Collections.emptyList(), Collections.emptyList(), true);
+        Assert.assertEquals(loops.size(), 1);
+        Assert.assertSame(loops.get(0).loopContinue, header);
+        Assert.assertSame(loops.get(0).loopBreak, done);
+    }
+
+    @Test
     public void testShortCircuitInnerConditionJoinsAtOuterPrecontinue() throws InterruptedException {
         GraphPart entry = new GraphPart(0, 0);
         GraphPart outerCondition = new GraphPart(1, 1);

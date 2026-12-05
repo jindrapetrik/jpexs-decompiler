@@ -677,6 +677,18 @@ public class LoopDetector {
             Set<GraphPart> localOutParts = new LinkedHashSet<>(outParts);
             localOutParts.removeAll(excludedTargets);
 
+            GraphPart conditionCompletion = localOutParts.stream().anyMatch(part -> part.start >= codeSize)
+                    ? getConditionCompletion(loop, walker, backEdges, ignoredEdges) : null;
+            if (conditionCompletion != null && localOutParts.contains(conditionCompletion)
+                    && findNearestCommonPostDominator(localOutParts, backEdges, classifiedAbruptTargets,
+                            walker, ignoredEdges, excludedTargets, outParts) == conditionCompletion) {
+                // The condition can finish the script without statements. Keep
+                // that exit instead of pulling a shared terminating branch out
+                // of the loop. Linear jump prefixes may precede the condition.
+                loop.loopBreak = conditionCompletion;
+                continue;
+            }
+
             //An exit which only ends the method (return, throw) without code shared
             //with other paths can be printed in place. It is not the break
             //when the loop has another exit, otherwise the other exit is lost.
@@ -790,6 +802,30 @@ public class LoopDetector {
             GraphPart candidate = candidateList.get(0).part;
             loop.loopBreak = isSwitchFallthroughExit(loop, candidate, switchParts, backEdges, walker) ? null : candidate;
         }
+    }
+
+    private GraphPart getConditionCompletion(Loop loop, PrevNextWalker walker,
+            Set<GraphPartEdge> backEdges, Set<GraphPartEdge> ignoredEdges) {
+        GraphPart part = loop.loopContinue;
+        Set<GraphPart> visited = new HashSet<>();
+        while (part != null && loop.loopBody.contains(part) && visited.add(part)) {
+            List<? extends GraphPart> nextParts = walker.getNext(part);
+            for (GraphPart next : nextParts) {
+                if (next.start >= codeSize && !ignoredEdges.contains(new GraphPartEdge(part, next))) {
+                    return next;
+                }
+            }
+            if (nextParts.size() != 1) {
+                break;
+            }
+            GraphPart next = nextParts.get(0);
+            GraphPartEdge edge = new GraphPartEdge(part, next);
+            if (backEdges.contains(edge) || ignoredEdges.contains(edge)) {
+                break;
+            }
+            part = next;
+        }
+        return null;
     }
 
     private boolean isSharedPreContinueJoin(GraphPart target, Set<GraphPart> outParts,
