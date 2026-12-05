@@ -3055,9 +3055,8 @@ public class Graph {
      * @throws InterruptedException On interrupt
      */
     protected void finalProcess(GraphTargetItem parent, List<GraphTargetItem> list, int level, FinalProcessLocalData localData, String path) throws InterruptedException {
-
-        //For detection based on debug line information
-        boolean[] toDelete = new boolean[list.size()];
+        // Flatten constant branches before recording positions for loop headers.
+        // Expanding a branch changes the size and indices of this command list.
         for (int i = 0; i < list.size(); i++) {
             if (CancellableWorker.isInterrupted()) {
                 throw new InterruptedException();
@@ -3074,9 +3073,17 @@ public class Graph {
                     list.remove(i);
                     list.addAll(i, ifi.onTrue);
                     i--;
-                    continue;
                 }
             }
+        }
+
+        //For detection based on debug line information
+        boolean[] toDelete = new boolean[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            GraphTargetItem itemI = list.get(i);
 
             if (itemI instanceof ForItem) {
                 ForItem fori = (ForItem) itemI;
