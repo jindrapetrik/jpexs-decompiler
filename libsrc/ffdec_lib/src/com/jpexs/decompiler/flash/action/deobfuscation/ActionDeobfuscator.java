@@ -394,7 +394,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
 
         Map<ActionItem, ActionConstantPool> pools = getKnownConstantPools(actions);
         Set<ActionItem> loopHeaders = getLoopHeaders(actions);
-        Set<ActionItem> unproductivePushes = getUnproductivePushStarts(actions);
+        Set<ActionItem> unproductivePushes = getUnproductivePushStarts(actions, pools);
         LocalDataArea localData = new LocalDataArea(new Stage(null), true);
         localData.stack = new FixItemCounterStack();
         ExecutionResult result = new ExecutionResult();
@@ -436,7 +436,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                 boolean changed = replaceExecutionResult(actions, iterator, actionItem, result, true);
                 ret |= changed;
                 if (changed && !unproductivePushes.isEmpty()) {
-                    unproductivePushes = getUnproductivePushStarts(actions);
+                    unproductivePushes = getUnproductivePushStarts(actions, pools);
                 }
             }
 
@@ -448,7 +448,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
     }
 
     /** Literal starts that cannot produce a result before interpretation stops. */
-    private Set<ActionItem> getUnproductivePushStarts(FastActionList actions) {
+    private Set<ActionItem> getUnproductivePushStarts(FastActionList actions, Map<ActionItem, ActionConstantPool> pools) {
         Set<ActionItem> result = Collections.newSetFromMap(new IdentityHashMap<>());
         long requiredValues = 0;
         boolean stopsAtConstructor = false;
@@ -487,7 +487,56 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             requiredValues = 0;
             stopsAtConstructor = item.action instanceof ActionNewObject;
         }
+        addUnproductiveAssignmentStarts(actions, pools, result);
         return result;
+    }
+
+    /** A terminal run of distinct literal assignments is already minimal. */
+    private void addUnproductiveAssignmentStarts(FastActionList actions, Map<ActionItem, ActionConstantPool> pools,
+            Set<ActionItem> result) {
+        Set<String> names = new HashSet<>();
+        boolean literalSuffix = false;
+        int remaining = actions.size();
+        for (ActionItem item = actions.last(); remaining > 0; remaining--, item = item.prev) {
+            if (item.action instanceof ActionEnd) {
+                literalSuffix = true;
+                names.clear();
+                continue;
+            }
+            if (literalSuffix && remaining > 2 && item.action instanceof ActionSetVariable
+                    && item.prev.action instanceof ActionPush && item.prev.prev.action instanceof ActionPush) {
+                Object value = getSinglePushValue(item.prev, pools);
+                Object name = getSinglePushValue(item.prev.prev, pools);
+                if (name instanceof String && isLiteralPushValue(value) && names.add((String) name)) {
+                    // Re-emitting these assignments needs at least the same
+                    // three instructions each. Do not simulate every suffix
+                    // and copy its growing variable map at every assignment.
+                    item = item.prev.prev;
+                    remaining -= 2;
+                    result.add(item);
+                    continue;
+                }
+            }
+            // A read, branch, computation or repeated name may allow folding.
+            literalSuffix = false;
+            names.clear();
+        }
+    }
+
+    private Object getSinglePushValue(ActionItem item, Map<ActionItem, ActionConstantPool> pools) {
+        ActionPush push = (ActionPush) item.action;
+        if (push.values.size() != 1) {
+            return null;
+        }
+        Object value = push.values.get(0);
+        if (value instanceof ConstantIndex) {
+            ActionConstantPool pool = pools.get(item);
+            int index = ((ConstantIndex) value).index;
+            if (pool != null && index >= 0 && index < pool.constantPool.size()) {
+                return pool.constantPool.get(index);
+            }
+        }
+        return value;
     }
 
     private boolean replaceExecutionResult(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result, boolean allActionsReachable) throws InterruptedException {

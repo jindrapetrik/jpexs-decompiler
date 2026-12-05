@@ -562,6 +562,59 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
         Assert.assertTrue(executions[0] > 0, "Script-entry stack underflow uses undefined values");
     }
 
+    @DataProvider(name = "literalAssignmentPushTypes")
+    public Object[][] literalAssignmentPushTypes() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "literalAssignmentPushTypes")
+    public void testGeneralPassDoesNotResimulateLiteralAssignmentSuffixes(boolean usePool) throws Exception {
+        int count = 512;
+        int[] executions = {0};
+        ActionList actions = ASMParser.parse(0, true, "Push \"before\"\nTrace\n",
+                swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        actions.remove(actions.size() - 1);
+        List<String> pool = new ArrayList<>();
+        if (usePool) {
+            for (int i = 0; i < count; i++) {
+                pool.add("field" + i);
+                pool.add("value" + i);
+            }
+            actions.add(new ActionConstantPool(pool, swf.getCharset()));
+        }
+        for (int i = 0; i < count; i++) {
+            actions.add(countedPush(usePool ? new ConstantIndex(2 * i) : "field" + i, executions));
+            actions.add(countedPush(usePool ? new ConstantIndex(2 * i + 1) : (long) i, executions));
+            actions.add(new com.jpexs.decompiler.flash.action.swf4.ActionSetVariable());
+        }
+        actions.add(new com.jpexs.decompiler.flash.action.special.ActionEnd());
+        Action.setActionsAddresses(actions, 0);
+        byte[] expected = Action.actionsToBytes(actions, true, swf.version);
+        new ActionDeobfuscator().actionListParsed(actions, swf);
+        Assert.assertEquals(Action.actionsToBytes(actions, true, swf.version), expected);
+        Assert.assertTrue(executions[0] <= count * 16,
+                "Minimal assignment suffixes must not be reinterpreted quadratically: " + executions[0]);
+    }
+
+    @Test
+    public void testLiteralAssignmentsBeforeConditionAreStillInterpreted() throws Exception {
+        String res = decompilePCode("Push \"before\"\nTrace\nPush \"a\", 1\nSetVariable\n"
+                + "Push \"b\", 2\nSetVariable\nPush \"a\"\nGetVariable\nPush 1\nEquals2\nIf good\n"
+                + "Push \"decoy\"\nTrace\ngood: Push \"done\"\nTrace\nEnd\n");
+        Assert.assertEquals(res, "trace(\"before\");\na = 1;\nb = 2;\ntrace(\"done\");");
+    }
+
+    @Test(dataProvider = "literalAssignmentPushTypes")
+    public void testRepeatedLiteralAssignmentsAreStillFolded(boolean usePool) throws Exception {
+        String res = decompilePCode("Push \"before\"\nTrace\n"
+                + (usePool ? "ConstantPool \"a\", \"b\", \"a\"\nPush constant0, 1\n"
+                        : "Push \"a\", 1\n")
+                + "SetVariable\n" + (usePool ? "Push constant1, 2\n" : "Push \"b\", 2\n")
+                + "SetVariable\n" + (usePool ? "Push constant2, 3\n" : "Push \"a\", 3\n")
+                + "SetVariable\nEnd\n");
+        Assert.assertEquals(res, "trace(\"before\");\na = 3;\nb = 2;");
+    }
+
     private String constantPoolDispatcherBeforeInitialization(int count, boolean savedValue) {
         return (savedValue ? "Push 42\n" : "") + "Jump setup\n"
                 + "body: Push constant0, 1\nSetVariable\n"
