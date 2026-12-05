@@ -447,37 +447,45 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         return ret;
     }
 
-    /** Push runs that cannot produce a result before interpretation stops. */
+    /** Literal starts that cannot produce a result before interpretation stops. */
     private Set<ActionItem> getUnproductivePushStarts(FastActionList actions) {
         Set<ActionItem> result = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<ActionItem> pushes = new ArrayList<>();
-        for (ActionItem item : actions) {
+        long requiredValues = 0;
+        boolean stopsAtConstructor = false;
+        int remaining = actions.size();
+        for (ActionItem item = actions.last(); remaining > 0; remaining--, item = item.prev) {
             if (item.action instanceof ActionPush && ((ActionPush) item.action).values.size() == 1) {
-                pushes.add(item);
+                if (stopsAtConstructor || requiredValues > 1) {
+                    result.add(item);
+                }
+                requiredValues = Math.max(0, requiredValues - 1);
                 continue;
             }
-            if (item.action instanceof ActionNewObject) {
-                // Constructors are not interpreted. Starting at any of their
-                // consecutive pushes stops here without a result to replace.
-                result.addAll(pushes);
-            } else if (!pushes.isEmpty() && (item.action instanceof ActionInitArray || item.action instanceof ActionInitObject)) {
-                Object value = ((ActionPush) pushes.get(pushes.size() - 1).action).values.get(0);
+            if (remaining > 1 && (item.action instanceof ActionInitArray || item.action instanceof ActionInitObject)
+                    && item.prev.action instanceof ActionPush) {
+                ActionPush countPush = (ActionPush) item.prev.action;
+                Object value = countPush.values.size() == 1 ? countPush.values.get(0) : null;
                 if (value instanceof Number) {
                     double count = ((Number) value).doubleValue();
                     int slotsPerItem = item.action instanceof ActionInitObject ? 2 : 1;
-                    if (count > 0 && count <= Integer.MAX_VALUE / slotsPerItem && count == Math.floor(count)) {
-                        long requiredValues = (long) count * slotsPerItem;
-                        // Including the count, a complete initializer needs
-                        // requiredValues + 1 pushes. No interior suffix can
-                        // produce a replacement before that stack underflow.
-                        int firstIncomplete = (int) Math.max(0, pushes.size() - requiredValues);
-                        for (int i = firstIncomplete; i < pushes.size(); i++) {
-                            result.add(pushes.get(i));
+                    if (count >= 0 && count <= Integer.MAX_VALUE / slotsPerItem && count == Math.floor(count)) {
+                        // Walk backwards through nested initializers without
+                        // constructing their values. Each consumes its inputs
+                        // and supplies one value to the remaining literal run.
+                        requiredValues = (long) count * slotsPerItem + Math.max(0, requiredValues - 1);
+                        item = item.prev;
+                        remaining--;
+                        if (stopsAtConstructor || requiredValues > 0) {
+                            result.add(item);
                         }
+                        continue;
                     }
                 }
             }
-            pushes.clear();
+            // Do not carry stack requirements across branches or operations
+            // which could capture a useful result before a later underflow.
+            requiredValues = 0;
+            stopsAtConstructor = item.action instanceof ActionNewObject;
         }
         return result;
     }

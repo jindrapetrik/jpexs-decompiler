@@ -485,6 +485,67 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
                 "Constructor argument suffixes must not be reinterpreted quadratically: " + executions[0]);
     }
 
+    @DataProvider(name = "nestedLiteralConstructors")
+    public Object[][] nestedLiteralConstructors() {
+        return new Object[][]{{"InitArray", "InitArray"}, {"InitArray", "InitObject"},
+            {"InitObject", "InitArray"}, {"InitObject", "InitObject"}, {"InitArray", "Widget"}};
+    }
+
+    @Test(dataProvider = "nestedLiteralConstructors")
+    public void testGeneralPassDoesNotResimulateNestedLiteralSuffixes(String inner, String outer) throws Exception {
+        int count = 512;
+        int[] executions = {0};
+        ActionList actions = ASMParser.parse(0, true, "Push \"receiver\"\nGetVariable\nPush \"field\"\n",
+                swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        actions.remove(actions.size() - 1);
+        for (int i = 0; i < count; i++) {
+            if (outer.equals("InitObject")) {
+                actions.add(countedPush("key" + i, executions));
+            }
+            int innerCount = i % 3 == 2 ? 0 : 2;
+            for (int j = 0; j < innerCount; j++) {
+                if (inner.equals("InitObject")) {
+                    actions.add(countedPush("inner" + j, executions));
+                }
+                actions.add(countedPush((long) j, executions));
+            }
+            actions.add(new ActionPush((long) innerCount, swf.getCharset()));
+            actions.add(inner.equals("InitArray") ? new com.jpexs.decompiler.flash.action.swf5.ActionInitArray()
+                    : new com.jpexs.decompiler.flash.action.swf5.ActionInitObject());
+        }
+        actions.add(new ActionPush((long) count, swf.getCharset()));
+        if (outer.equals("Widget")) {
+            actions.add(new ActionPush(outer, swf.getCharset()));
+            actions.add(new com.jpexs.decompiler.flash.action.swf5.ActionNewObject());
+        } else {
+            actions.add(outer.equals("InitArray") ? new com.jpexs.decompiler.flash.action.swf5.ActionInitArray()
+                    : new com.jpexs.decompiler.flash.action.swf5.ActionInitObject());
+        }
+        actions.add(new com.jpexs.decompiler.flash.action.swf5.ActionSetMember());
+        actions.add(new com.jpexs.decompiler.flash.action.special.ActionEnd());
+        Action.setActionsAddresses(actions, 0);
+        byte[] expected = Action.actionsToBytes(actions, true, swf.version);
+        new ActionDeobfuscator().actionListParsed(actions, swf);
+        Assert.assertEquals(Action.actionsToBytes(actions, true, swf.version), expected);
+        Assert.assertTrue(executions[0] <= count * 64,
+                "Nested literal suffixes must not be reinterpreted quadratically: " + executions[0]);
+    }
+
+    @Test
+    public void testNestedLiteralUnderflowDoesNotHideEarlierOpaqueBranch() throws Exception {
+        ActionList parsed = ASMParser.parse(0, true, "Push \"runtime\"\nGetVariable\nPush true\nIf body\n"
+                + "Push \"decoy\"\nTrace\nbody: Push 1, 2, 2\nInitArray\nPush 3\nInitArray\nTrace\nEnd\n",
+                swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        FastActionList actions = new FastActionList(parsed);
+        actions.expandPushes();
+        java.lang.reflect.Method method = ActionDeobfuscator.class.getDeclaredMethod("removeObfuscationIfs",
+                FastActionList.class, Map.class, boolean.class);
+        method.setAccessible(true);
+        method.invoke(new ActionDeobfuscator(), actions, Collections.emptyMap(), true);
+        Assert.assertFalse(actions.toActionList().stream().anyMatch(a -> a instanceof ActionPush
+                && ((ActionPush) a).values.contains("decoy")), "The condition before the initializer must still be folded");
+    }
+
     @Test
     public void testInitializerPushAtScriptEntryIsStillInterpreted() throws Exception {
         int[] executions = {0};
