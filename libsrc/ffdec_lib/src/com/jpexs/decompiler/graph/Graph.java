@@ -586,7 +586,7 @@ public class Graph {
      */
     protected void getReachableParts(BaseLocalData localData, GraphPart part, LinkedHashSet<GraphPart> ret, List<Loop> loops, List<ThrowState> throwStates) {
         // use LinkedHashSet to preserve order
-        getReachableParts(localData, part, ret, loops, throwStates, true);
+        getReachableParts(localData, part, ret, loops, throwStates, Collections.emptySet());
     }
 
     /**
@@ -597,10 +597,10 @@ public class Graph {
      * @param ret Result
      * @param loops Loops
      * @param throwStates Throw states
-     * @param first First call
+     * @param stopParts Parts whose successors must not be traversed
      */
-    private void getReachableParts(BaseLocalData localData, GraphPart part, LinkedHashSet<GraphPart> ret, List<Loop> loops, List<ThrowState> throwStates, boolean first) {
-        // todo: honfika: why call with first = true parameter always?
+    private void getReachableParts(BaseLocalData localData, GraphPart part, LinkedHashSet<GraphPart> ret, List<Loop> loops, List<ThrowState> throwStates, Set<GraphPart> stopParts) {
+        GraphPart startPart = part;
         Stack<GraphPartQueue> stack = new Stack<>();
         GraphPartQueue queue = new GraphPartQueue();
         queue.add(part);
@@ -626,6 +626,9 @@ public class Graph {
                 continue;
             }
 
+            if (part != startPart && stopParts.contains(part)) {
+                continue;
+            }
             for (Loop l : loops) {
                 l.reachableMark = 0;
             }
@@ -812,6 +815,10 @@ public class Graph {
      * @throws InterruptedException On interrupt
      */
     public GraphPart getMostCommonPart(BaseLocalData localData, List<GraphPart> parts, List<Loop> loops, List<ThrowState> throwStates, List<GraphPart> stopPart) throws InterruptedException {
+        return getMostCommonPart(localData, parts, loops, throwStates, stopPart, Collections.emptySet());
+    }
+
+    private GraphPart getMostCommonPart(BaseLocalData localData, List<GraphPart> parts, List<Loop> loops, List<ThrowState> throwStates, List<GraphPart> stopPart, Set<GraphPart> caseEntries) throws InterruptedException {
         if (parts.isEmpty()) {
             return null;
         }
@@ -831,9 +838,20 @@ public class Graph {
         // Retaining a full set per source costs quadratic memory for switches
         // whose cases share a large continuation.
         Map<GraphPart, PartCommon> reachCounts = new LinkedHashMap<>();
+        // Keep transitive counts for ranking shared case entries, but do not
+        // treat a path through another case as an independent entry to its body.
+        Map<GraphPart, Integer> independentReachCounts = new HashMap<>();
         for (GraphPart p : parts) {
             LinkedHashSet<GraphPart> r1 = new LinkedHashSet<>();
             getReachableParts(localData, p, r1, loops, throwStates);
+            if (!caseEntries.isEmpty()) {
+                LinkedHashSet<GraphPart> independent = new LinkedHashSet<>();
+                getReachableParts(localData, p, independent, loops, throwStates, caseEntries);
+                independent.add(p);
+                for (GraphPart reached : independent) {
+                    independentReachCounts.merge(reached, 1, Integer::sum);
+                }
+            }
             reachCounts.computeIfAbsent(p, key -> new PartCommon(key, 0)).level++;
             for (GraphPart reached : r1) {
                 if (!Objects.equals(reached, p)) {
@@ -869,6 +887,10 @@ public class Graph {
         for (PartCommon candidate : reachCounts.values()) {
             GraphPart r = candidate.part;
             if (loopContinues.contains(r)) {
+                continue;
+            }
+            if (!caseEntries.isEmpty() && !caseEntries.contains(r)
+                    && independentReachCounts.getOrDefault(r, 0) < 2) {
                 continue;
             }
             int commonLevel = candidate.level;
@@ -6542,8 +6564,12 @@ public class Graph {
         }
 
         //gotoTargets
+        // A fallthrough must not make the next case's internal branches look
+        // like tails shared by independent cases. A case entry itself can
+        // still be a shared tail, including an implicit default after a switch.
+        Set<GraphPart> caseEntries = new HashSet<>(caseBodyParts);
         GraphPart breakPart = independentCaseTail != null ? independentCaseTail
-                : terminalCases ? null : getMostCommonPart(localData, caseBodyParts, loops, throwStates, stopPart);
+                : terminalCases ? null : getMostCommonPart(localData, caseBodyParts, loops, throwStates, stopPart, caseEntries);
         if (breakPart != null && isPartReturnOnly(breakPart)) {
             // A case which returns directly must not pull the shared tail of
             // the other cases into the first case body.
@@ -6551,7 +6577,7 @@ public class Graph {
             int caseCount = continuingCases.size();
             continuingCases.removeIf(this::isPartReturnOnly);
             if (continuingCases.size() > 1 && continuingCases.size() < caseCount) {
-                GraphPart sharedTail = getMostCommonPart(localData, continuingCases, loops, throwStates, stopPart);
+                GraphPart sharedTail = getMostCommonPart(localData, continuingCases, loops, throwStates, stopPart, caseEntries);
                 if (sharedTail != null) {
                     breakPart = sharedTail;
                 }

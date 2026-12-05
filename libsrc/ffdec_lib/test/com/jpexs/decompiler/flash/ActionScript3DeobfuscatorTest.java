@@ -969,6 +969,51 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
         return new Object[][]{{false, false}, {true, false}, {false, true}, {true, true}};
     }
 
+    @DataProvider(name = "stateSwitchModes")
+    public Object[][] stateSwitchModes() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "stateSwitchModes")
+    public void testSwitchFallthroughDoesNotShareConditionalAssignmentWithOtherCases(boolean deobfuscate) throws Exception {
+        decompilePCode("jump dispatch\n"
+                + "first: getlocal1\niffalse firstChange\nreturnvoid\n"
+                + "firstChange: getlocal0\ngetlocal1\niffalse firstFalse\n"
+                + "pushbyte 2\njump firstJoin\nfirstFalse: pushbyte 3\n"
+                + "firstJoin: initproperty QName(PackageNamespace(\"\"),\"state\")\njump dispatch\n"
+                + "second: getlocal1\niffalse secondChange\nreturnvoid\n"
+                + "secondChange: getlocal0\ngetlocal1\niffalse secondFalse\n"
+                + "pushbyte 4\njump secondJoin\nsecondFalse: pushbyte 5\n"
+                + "secondJoin: initproperty QName(PackageNamespace(\"\"),\"state\")\njump dispatch\n"
+                + "done: returnvoid\n"
+                + "dispatch: getlocal0\ngetproperty QName(PackageNamespace(\"\"),\"state\")\n"
+                + "lookupswitch dispatch, [first, firstChange, second, secondChange, done]\n",
+                "         while(true)\n"
+                + "         {\n"
+                + "            switch(this.state)\n"
+                + "            {\n"
+                + "               case 0:\n"
+                + "                  if(param1)\n"
+                + "                  {\n"
+                + "                     return;\n"
+                + "                  }\n"
+                + "               case 1:\n"
+                + "                  this.state = param1 ? 2 : 3;\n"
+                + "                  break;\n"
+                + "               case 2:\n"
+                + "                  if(param1)\n"
+                + "                  {\n"
+                + "                     return;\n"
+                + "                  }\n"
+                + "               case 3:\n"
+                + "                  this.state = param1 ? 4 : 5;\n"
+                + "                  break;\n"
+                + "               case 4:\n"
+                + "                  return;\n"
+                + "            }\n"
+                + "         }\n", deobfuscate);
+    }
+
     @DataProvider(name = "logicalSwitchCases")
     public Object[][] logicalSwitchCases() {
         return new Object[][]{{"&&", true}, {"||", true}, {"&&", false}, {"||", false}};
