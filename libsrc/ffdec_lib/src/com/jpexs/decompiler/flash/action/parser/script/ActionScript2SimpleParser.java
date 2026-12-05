@@ -1664,6 +1664,10 @@ public class ActionScript2SimpleParser implements SimpleParser {
                             break;
                         case "dragOver":
                             break;
+                        case "initialize":
+                            break;
+                        case "construct":
+                            break;
                         case "keyPress":
                             symb = lexer.lex();
                             expected(errors, symb, lexer.yyline(), SymbolType.STRING);
