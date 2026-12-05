@@ -52,6 +52,14 @@ public abstract class GraphTargetItem implements Serializable, Cloneable {
 
     private static final ThreadLocal<IdentityHashMap<GraphTargetItem, Boolean>> SIDE_EFFECT_CHECK = new ThreadLocal<>();
 
+    private static final ThreadLocal<ExpressionEvaluation> EXPRESSION_EVALUATION = new ThreadLocal<>();
+
+    private static final class ExpressionEvaluation {
+
+        private final IdentityHashMap<GraphTargetItem, Object> results = new IdentityHashMap<>();
+        private final IdentityHashMap<GraphTargetItem, Object> numbers = new IdentityHashMap<>();
+    }
+
     //Precedence levels
     public static final int PRECEDENCE_PRIMARY = 0;
 
@@ -680,6 +688,50 @@ public abstract class GraphTargetItem implements Serializable, Cloneable {
      */
     public Object getResult() {
         return null;
+    }
+
+    /**
+     * Evaluates a shared expression once within a query. The query-local cache
+     * preserves duplicate semantics without retaining results of mutable ASTs.
+     *
+     * @param item Shared expression
+     * @return EcmaScript result
+     */
+    protected static Object getResult(GraphTargetItem item) {
+        return evaluateSharedResult(item, false);
+    }
+
+    /**
+     * Evaluates a shared numeric result, retaining overrides of numeric
+     * conversion rather than converting the expression's raw result.
+     *
+     * @param item Shared expression
+     * @return Numeric result
+     */
+    protected static Double getResultAsNumber(GraphTargetItem item) {
+        return (Double) evaluateSharedResult(item, true);
+    }
+
+    private static Object evaluateSharedResult(GraphTargetItem item, boolean numeric) {
+        ExpressionEvaluation evaluation = EXPRESSION_EVALUATION.get();
+        boolean outermost = evaluation == null;
+        if (outermost) {
+            evaluation = new ExpressionEvaluation();
+            EXPRESSION_EVALUATION.set(evaluation);
+        }
+        try {
+            IdentityHashMap<GraphTargetItem, Object> results = numeric ? evaluation.numbers : evaluation.results;
+            if (results.containsKey(item)) {
+                return results.get(item);
+            }
+            Object result = numeric ? item.getResultAsNumber() : item.getResult();
+            results.put(item, result);
+            return result;
+        } finally {
+            if (outermost) {
+                EXPRESSION_EVALUATION.remove();
+            }
+        }
     }
 
     /**
