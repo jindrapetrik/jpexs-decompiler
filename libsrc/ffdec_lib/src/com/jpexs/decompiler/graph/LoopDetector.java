@@ -638,10 +638,13 @@ public class LoopDetector {
                 Set<GraphPart> naturalContinuation = getReachable(naturalOutParts, backEdges, stopTargets, walker, ignoredEdges, false);
                 boundaryTargets.addAll(naturalContinuation);
                 // A branching precontinue may be emitted as part of the parent body.
-                // If the natural exit reaches it, it can also be the inner loop's join.
+                // A linear cleanup prefix can be the join too, provided all
+                // local exits must reach it before an enclosing loop boundary.
                 for (GraphPart target : parentContinues) {
-                    if (naturalContinuation.contains(target) && target.nextParts.size() > 1 && !parentBreaks.contains(target)
-                            && isParentPreContinueOnly(loop, target)) {
+                    if (naturalContinuation.contains(target) && !parentBreaks.contains(target)
+                            && isParentPreContinueOnly(loop, target)
+                            && (target.nextParts.size() > 1 || isSharedPreContinueJoin(target, outParts,
+                                    abruptTargets, exceptionTargets, backEdges, walker, ignoredEdges))) {
                         abruptTargets.remove(target);
                         classifiedAbruptTargets.remove(target);
                     }
@@ -787,6 +790,33 @@ public class LoopDetector {
             GraphPart candidate = candidateList.get(0).part;
             loop.loopBreak = isSwitchFallthroughExit(loop, candidate, switchParts, backEdges, walker) ? null : candidate;
         }
+    }
+
+    private boolean isSharedPreContinueJoin(GraphPart target, Set<GraphPart> outParts,
+            Set<GraphPart> abruptTargets, Set<GraphPart> exceptionTargets, Set<GraphPartEdge> backEdges,
+            PrevNextWalker walker, Set<GraphPartEdge> ignoredEdges) {
+        Set<GraphPart> boundaries = new LinkedHashSet<>(abruptTargets);
+        boundaries.addAll(exceptionTargets);
+        boundaries.remove(target);
+        GraphPart continuation = target;
+        Set<GraphPart> visited = new HashSet<>();
+        while (continuation.nextParts.size() == 1) {
+            GraphPart next = continuation.nextParts.get(0);
+            if (!visited.add(continuation) || boundaries.contains(next)
+                    || backEdges.contains(new GraphPartEdge(continuation, next))) {
+                return false;
+            }
+            continuation = next;
+        }
+        // Keep a plain outer continue abrupt. The shared prefix must lead to
+        // a branching tail before reaching another enclosing loop boundary.
+        if (continuation.nextParts.size() <= 1) {
+            return false;
+        }
+        Set<GraphPart> localExits = new LinkedHashSet<>(outParts);
+        localExits.removeAll(boundaries);
+        return localExits.size() > 1 && findNearestCommonPostDominator(localExits, backEdges,
+                boundaries, walker, ignoredEdges, boundaries, outParts) == target;
     }
 
     private boolean isSwitchFallthroughExit(Loop loop, GraphPart exit, List<List<GraphPart>> switchParts,

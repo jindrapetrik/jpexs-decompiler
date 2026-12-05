@@ -84,7 +84,16 @@ public class LoopDetectorPostDominatorTest {
         assertInnerLoopExit(false);
     }
 
+    @Test
+    public void testInnerLoopExitsJoinAtLinearCleanupBeforeBranchingPrecontinue() throws InterruptedException {
+        assertInnerLoopExit(false, true);
+    }
+
     private void assertInnerLoopExit(boolean canSkipInnerLoop) throws InterruptedException {
+        assertInnerLoopExit(canSkipInnerLoop, false);
+    }
+
+    private void assertInnerLoopExit(boolean canSkipInnerLoop, boolean cleanupPrefix) throws InterruptedException {
         GraphPart entry = new GraphPart(0, 0);
         GraphPart outerCondition = new GraphPart(1, 1);
         GraphPart innerInit = new GraphPart(2, 2);
@@ -97,6 +106,7 @@ public class LoopDetectorPostDominatorTest {
         GraphPart reportMissing = new GraphPart(9, 9);
         GraphPart outerIncrement = new GraphPart(10, 10);
         GraphPart done = new GraphPart(11, 11);
+        GraphPart sharedExit = cleanupPrefix ? new GraphPart(12, 12) : commonExit;
 
         connect(entry, outerCondition);
         connect(outerCondition, innerInit, done);
@@ -107,8 +117,11 @@ public class LoopDetectorPostDominatorTest {
         connect(innerCondition, innerBody, naturalExit);
         connect(innerBody, innerIncrement, earlyExit);
         connect(innerIncrement, innerCondition);
-        connect(earlyExit, commonExit);
-        connect(naturalExit, commonExit);
+        connect(earlyExit, sharedExit);
+        connect(naturalExit, sharedExit);
+        if (cleanupPrefix) {
+            connect(sharedExit, commonExit);
+        }
         connect(commonExit, outerIncrement, reportMissing);
         connect(reportMissing, outerIncrement);
         connect(outerIncrement, outerCondition);
@@ -116,6 +129,7 @@ public class LoopDetectorPostDominatorTest {
         Set<GraphPart> parts = new LinkedHashSet<>(Arrays.asList(entry, outerCondition, innerInit,
                 innerCondition, innerBody, innerIncrement, earlyExit, naturalExit, commonExit,
                 reportMissing, outerIncrement, done));
+        parts.add(sharedExit);
         List<Loop> loops = new ArrayList<>();
         new LoopDetector().detectLoops(Collections.singletonList(entry), loops, Collections.emptyList(),
                 parts, Collections.emptyList(), Collections.emptyList(), true);
@@ -123,9 +137,9 @@ public class LoopDetectorPostDominatorTest {
         Assert.assertEquals(loops.size(), 2);
         Assert.assertSame(loops.get(1).loopContinue, innerCondition);
         if (!canSkipInnerLoop) {
-            Assert.assertSame(loops.get(0).loopPreContinue, commonExit);
+            Assert.assertSame(loops.get(0).loopPreContinue, sharedExit);
         }
-        Assert.assertSame(loops.get(1).loopBreak, commonExit);
+        Assert.assertSame(loops.get(1).loopBreak, sharedExit);
     }
 
     private void connect(GraphPart from, GraphPart... successors) {

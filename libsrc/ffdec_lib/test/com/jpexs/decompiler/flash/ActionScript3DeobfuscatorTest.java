@@ -2805,6 +2805,47 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
                 + "         }\n");
     }
 
+    @DataProvider(name = "enumerationCleanupModes")
+    public Object[][] enumerationCleanupModes() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "enumerationCleanupModes")
+    public void testEnumerationBreakJoinsAtCleanupBeforeOuterConditionalTail(boolean deobfuscate) throws Exception {
+        String pcode = "pushbyte 0\nsetlocal2\npushnull\ncoerce QName(PackageNamespace(\"\"),\"Object\")\nsetlocal3\n"
+                + "pushfalse\nsetlocal 4\njump outerTest\n"
+                + "outerBody: pushtrue\nsetlocal 4\npushbyte 0\nsetlocal 5\ngetlocal1\ncoerce_a\nsetlocal 6\njump enumTest\n"
+                + "enumBody: getlocal 6\ngetlocal 5\nnextvalue\ncoerce QName(PackageNamespace(\"\"),\"Object\")\nsetlocal3\n"
+                + "getlocal3\ngetproperty QName(PackageNamespace(\"\"),\"id\")\ngetlocal2\nifne enumTest\n"
+                + "pushfalse\nsetlocal 4\njump cleanup\n"
+                + "enumTest: hasnext2 6, 5\niftrue enumBody\nnop\n"
+                + "cleanup: kill 6\nkill 5\njump missing\n"
+                + "increment: inclocal_i 2\njump outerTest\n"
+                + "missing: getlocal 4\niffalse increment\nfindpropstrict QName(PackageNamespace(\"\"),\"trace\")\n"
+                + "getlocal2\ncallpropvoid QName(PackageNamespace(\"\"),\"trace\"), 1\njump increment\n"
+                + "outerTest: getlocal2\npushbyte 4\niflt outerBody\n";
+        decompilePCode(pcode, "         var _loc2_:int = 0;\n"
+                + "         var _loc3_:Object = null;\n"
+                + "         var _loc4_:Boolean = false;\n"
+                + "         while(_loc2_ < 4)\n"
+                + "         {\n"
+                + "            _loc4_ = true;\n"
+                + "            for each(_loc3_ in param1)\n"
+                + "            {\n"
+                + "               if(_loc3_.id == _loc2_)\n"
+                + "               {\n"
+                + "                  _loc4_ = false;\n"
+                + "                  break;\n"
+                + "               }\n"
+                + "            }\n"
+                + "            if(_loc4_)\n"
+                + "            {\n"
+                + "               trace(_loc2_);\n"
+                + "            }\n"
+                + "            _loc2_++;\n"
+                + "         }\n", deobfuscate);
+    }
+
     @DataProvider(name = "withLoopScopeDepths")
     public Object[][] withLoopScopeDepths() {
         return new Object[][]{{1, false}, {1, true}, {2, false}, {2, true}};
