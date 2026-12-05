@@ -835,7 +835,7 @@ public class ActionScript2SimpleParser implements SimpleParser {
                     ClassScope cs = new ClassScope(scopePos, s.position, subVariables);
                     variables.add(cs);
 
-                    expectedType(errors, s, lexer.yyline(), SymbolType.CURLY_CLOSE);
+                    expected(errors, s, lexer.yyline(), SymbolType.CURLY_CLOSE);
                     ret = true;
                 }
                 break;
