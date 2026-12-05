@@ -32,3 +32,4 @@ opencode
 openrouter
 unescaping
 vdivided
+it

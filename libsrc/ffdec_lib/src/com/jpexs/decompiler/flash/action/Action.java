@@ -113,6 +113,9 @@ public abstract class Action implements GraphSourceItem {
      */
     private static final int INFORM_LISTENER_RESOLUTION = 1000;
 
+    /** Maximum argument count for which missing operands may be expanded. */
+    protected static final int MAX_UNKNOWN_ARGUMENTS = 65536;
+
     /**
      * Whether this action is ignored
      */
@@ -904,6 +907,24 @@ public abstract class Action implements GraphSourceItem {
         }
 
         return 0;
+    }
+
+    /**
+     * Pops an initializer operand without expanding an enormous missing stack.
+     * Large literals remain supported when their operands are actually present.
+     *
+     * @param stack Translation stack
+     * @param argumentCount Number of initializer arguments
+     * @return Operand
+     */
+    protected GraphTargetItem popInitializerArgument(TranslateStack stack, long argumentCount) {
+        int emptyPops = stack.emptyPopCount;
+        GraphTargetItem result = stack.pop();
+        if (argumentCount > MAX_UNKNOWN_ARGUMENTS && stack.emptyPopCount != emptyPops) {
+            throw new TranslateException("Missing stack operands for " + getClass().getSimpleName()
+                    + " with " + argumentCount + " arguments");
+        }
+        return result;
     }
 
     /**

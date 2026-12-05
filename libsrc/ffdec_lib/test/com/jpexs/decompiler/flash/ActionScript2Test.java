@@ -665,9 +665,7 @@ public class ActionScript2Test extends ActionScript2TestBase {
 
     @Test
     public void frame55_pushTest() {
-        compareSrc(55, "trace(\"pushTest\");\r\n"
-                + "53;\r\n"
-        );
+        compareSrc(55, "trace(\"pushTest\");\r\n");
     }
 
     @Test

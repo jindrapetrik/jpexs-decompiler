@@ -503,6 +503,18 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
         return new Object[][]{{"iffalse", ""}, {"iftrue", "not\n"}};
     }
 
+    @Test(timeOut = 15000)
+    public void testLargeArrayWithDuplicatedConstantsKeepsEveryInstruction() throws Exception {
+        StringBuilder pcode = new StringBuilder();
+        int groups = 750;
+        for (int i = 0; i < groups; i++) {
+            pcode.append("pushshort ").append(i).append("\ndup\ndup\n");
+        }
+        pcode.append("newarray ").append(groups * 3).append("\nreturnvalue\n");
+        String result = recompilePCode(pcode.toString(), new AVM2DeobfuscatorSimpleOld());
+        Assert.assertEquals(result.replace("\r\n", "\n").trim(), "getlocal0\npushscope\n" + pcode.toString().trim());
+    }
+
     @Test(dataProvider = "stackCounterBranches")
     public void testStackCountdownKeepsLoopExit(String branch, String negate) throws Exception {
         String result = recompilePCode("pushshort 664\n"
@@ -955,6 +967,51 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
     @DataProvider(name = "switchSharedExits")
     public Object[][] switchSharedExits() {
         return new Object[][]{{false, false}, {true, false}, {false, true}, {true, true}};
+    }
+
+    @DataProvider(name = "stateSwitchModes")
+    public Object[][] stateSwitchModes() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "stateSwitchModes")
+    public void testSwitchFallthroughDoesNotShareConditionalAssignmentWithOtherCases(boolean deobfuscate) throws Exception {
+        decompilePCode("jump dispatch\n"
+                + "first: getlocal1\niffalse firstChange\nreturnvoid\n"
+                + "firstChange: getlocal0\ngetlocal1\niffalse firstFalse\n"
+                + "pushbyte 2\njump firstJoin\nfirstFalse: pushbyte 3\n"
+                + "firstJoin: initproperty QName(PackageNamespace(\"\"),\"state\")\njump dispatch\n"
+                + "second: getlocal1\niffalse secondChange\nreturnvoid\n"
+                + "secondChange: getlocal0\ngetlocal1\niffalse secondFalse\n"
+                + "pushbyte 4\njump secondJoin\nsecondFalse: pushbyte 5\n"
+                + "secondJoin: initproperty QName(PackageNamespace(\"\"),\"state\")\njump dispatch\n"
+                + "done: returnvoid\n"
+                + "dispatch: getlocal0\ngetproperty QName(PackageNamespace(\"\"),\"state\")\n"
+                + "lookupswitch dispatch, [first, firstChange, second, secondChange, done]\n",
+                "         while(true)\n"
+                + "         {\n"
+                + "            switch(this.state)\n"
+                + "            {\n"
+                + "               case 0:\n"
+                + "                  if(param1)\n"
+                + "                  {\n"
+                + "                     return;\n"
+                + "                  }\n"
+                + "               case 1:\n"
+                + "                  this.state = param1 ? 2 : 3;\n"
+                + "                  break;\n"
+                + "               case 2:\n"
+                + "                  if(param1)\n"
+                + "                  {\n"
+                + "                     return;\n"
+                + "                  }\n"
+                + "               case 3:\n"
+                + "                  this.state = param1 ? 4 : 5;\n"
+                + "                  break;\n"
+                + "               case 4:\n"
+                + "                  return;\n"
+                + "            }\n"
+                + "         }\n", deobfuscate);
     }
 
     @DataProvider(name = "logicalSwitchCases")
@@ -2197,6 +2254,34 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
                 + "            return -1;\n         }\n         return 4 + param1;\n");
     }
 
+    @DataProvider(name = "switchFallthroughStates")
+    public Object[][] switchFallthroughStates() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "switchFallthroughStates")
+    public void testSwitchFallthroughStatesStayInsideLoop(boolean guarded) throws Exception {
+        String expected = "         while(true)\n         {\n            switch(param1)\n            {\n"
+                + "               case 0:\n                  if(!advance)\n                  {\n"
+                + "                     continue;\n                  }\n"
+                + "                  trace(\"route\");\n                  param1 = 1;\n               case 1:\n"
+                + (guarded
+                        ? "                  if(ready)\n                  {\n                     trace(\"first\");\n"
+                        + "                     param1 = 2;\n                     break;\n                  }\n"
+                        + "                  return 0;\n"
+                        : "                  trace(\"first\");\n                  param1 = 2;\n")
+                + "               case 2:\n                  break;\n               default:\n                  return -1;\n"
+                + "            }\n            trace(\"second\");\n            return 1;\n         }\n";
+        decompilePCodeWithLines("jump dispatch\nstep: getlex QName(PackageNamespace(\"\"),\"advance\")\n"
+                + "iffalse dispatch\n" + switchTrace("route") + "pushbyte 1\nsetlocal1\n"
+                + "first: " + (guarded ? "getlex QName(PackageNamespace(\"\"),\"ready\")\niffalse wait\n" : "")
+                + switchTrace("first") + "pushbyte 2\nsetlocal1\n"
+                + "second: " + switchTrace("second") + "pushbyte 1\nreturnvalue\n"
+                + (guarded ? "wait: pushbyte 0\nreturnvalue\n" : "")
+                + "fallback: pushbyte -1\nreturnvalue\n"
+                + "dispatch: getlocal1\nlookupswitch fallback, [step, first, second]\n", expected);
+    }
+
     @Test(dataProvider = "largeStringSwitchModes", timeOut = 30000)
     public void testLargeStringSwitchKeepsEveryMappingAndDefaultPosition(boolean deobfuscate) throws Exception {
         assertLargeStringSwitch(deobfuscate, 512);
@@ -2765,6 +2850,47 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
                 + "         }\n");
     }
 
+    @DataProvider(name = "enumerationCleanupModes")
+    public Object[][] enumerationCleanupModes() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "enumerationCleanupModes")
+    public void testEnumerationBreakJoinsAtCleanupBeforeOuterConditionalTail(boolean deobfuscate) throws Exception {
+        String pcode = "pushbyte 0\nsetlocal2\npushnull\ncoerce QName(PackageNamespace(\"\"),\"Object\")\nsetlocal3\n"
+                + "pushfalse\nsetlocal 4\njump outerTest\n"
+                + "outerBody: pushtrue\nsetlocal 4\npushbyte 0\nsetlocal 5\ngetlocal1\ncoerce_a\nsetlocal 6\njump enumTest\n"
+                + "enumBody: getlocal 6\ngetlocal 5\nnextvalue\ncoerce QName(PackageNamespace(\"\"),\"Object\")\nsetlocal3\n"
+                + "getlocal3\ngetproperty QName(PackageNamespace(\"\"),\"id\")\ngetlocal2\nifne enumTest\n"
+                + "pushfalse\nsetlocal 4\njump cleanup\n"
+                + "enumTest: hasnext2 6, 5\niftrue enumBody\nnop\n"
+                + "cleanup: kill 6\nkill 5\njump missing\n"
+                + "increment: inclocal_i 2\njump outerTest\n"
+                + "missing: getlocal 4\niffalse increment\nfindpropstrict QName(PackageNamespace(\"\"),\"trace\")\n"
+                + "getlocal2\ncallpropvoid QName(PackageNamespace(\"\"),\"trace\"), 1\njump increment\n"
+                + "outerTest: getlocal2\npushbyte 4\niflt outerBody\n";
+        decompilePCode(pcode, "         var _loc2_:int = 0;\n"
+                + "         var _loc3_:Object = null;\n"
+                + "         var _loc4_:Boolean = false;\n"
+                + "         while(_loc2_ < 4)\n"
+                + "         {\n"
+                + "            _loc4_ = true;\n"
+                + "            for each(_loc3_ in param1)\n"
+                + "            {\n"
+                + "               if(_loc3_.id == _loc2_)\n"
+                + "               {\n"
+                + "                  _loc4_ = false;\n"
+                + "                  break;\n"
+                + "               }\n"
+                + "            }\n"
+                + "            if(_loc4_)\n"
+                + "            {\n"
+                + "               trace(_loc2_);\n"
+                + "            }\n"
+                + "            _loc2_++;\n"
+                + "         }\n", deobfuscate);
+    }
+
     @DataProvider(name = "withLoopScopeDepths")
     public Object[][] withLoopScopeDepths() {
         return new Object[][]{{1, false}, {1, true}, {2, false}, {2, true}};
@@ -2839,6 +2965,17 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
         assertTrue(result.contains("return recurse(3);"), result);
         assertTrue(result.contains("recurse(n - 1)"), result);
         Assert.assertFalse(result.contains("§§"), result);
+    }
+
+    @Test
+    public void testWildcardVectorElementProperty() throws Exception {
+        String result = recompileSource("package { public class Test {"
+                + "public static function test(items:Vector.<*>, index:int, key:String):* {"
+                + "return items[index][key]; } } }");
+        Assert.assertFalse(result.contains("Decompilation error"), result);
+        Assert.assertFalse(result.contains("\u00a7\u00a7"), result);
+        assertTrue(result.contains("items:Vector.<*>"), result);
+        assertTrue(result.contains("return items[index][key];"), result);
     }
 
     @Test
