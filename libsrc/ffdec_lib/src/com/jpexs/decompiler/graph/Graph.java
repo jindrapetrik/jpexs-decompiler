@@ -6448,6 +6448,47 @@ public class Graph {
         return null;
     }
 
+    private boolean haveIndependentSwitchCases(BaseLocalData localData, List<GraphPart> cases,
+            GraphPart sharedTail, List<ThrowState> throwStates) throws InterruptedException {
+        if (!throwStates.isEmpty()) {
+            return false;
+        }
+        Set<GraphPart> entries = new HashSet<>(cases);
+        if (entries.contains(sharedTail) && cases.stream().noneMatch(entry -> entry == sharedTail)) {
+            return false;
+        }
+        Set<GraphPart> visited = new HashSet<>(entries);
+        Deque<GraphPart> pending = new ArrayDeque<>(entries);
+        entries.remove(sharedTail);
+        while (!pending.isEmpty()) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            GraphPart part = pending.pop();
+            if (checkPart(null, localData, null, part, null) != part) {
+                return false;
+            }
+            for (GraphPart next : part.nextParts) {
+                if (entries.contains(next)) {
+                    return false;
+                }
+                if (visited.add(next)) {
+                    pending.push(next);
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean switchCaseLeadsTo(BaseLocalData localData, GraphPart from, GraphPart to,
+            GraphPart sharedTail, Set<GraphPart> casesReachingTail, List<Loop> loops,
+            List<ThrowState> throwStates) throws InterruptedException {
+        if (casesReachingTail != null) {
+            return to == sharedTail && casesReachingTail.contains(from);
+        }
+        return from.leadsTo(localData, this, code, to, loops, throwStates, false);
+    }
+
     /**
      * Handles switch statement.
      *
@@ -6601,15 +6642,33 @@ public class Graph {
         loops.add(currentLoop);
         List<Integer> valuesMapping = new ArrayList<>();
         List<GraphPart> caseBodies = new ArrayList<>(new LinkedHashSet<>(caseBodyParts));
+        // Prove the absence of fallthroughs once instead of searching every
+        // pair of case bodies. A shared tail can itself have a case label;
+        // retain its reachability and use the same ordering rules below.
+        Set<GraphPart> casesReachingTail = null;
+        if (!independentCases && caseBodies.size() > 1
+                && haveIndependentSwitchCases(localData, caseBodies, breakPart, throwStates)) {
+            casesReachingTail = new HashSet<>();
+            if (caseBodies.contains(breakPart)) {
+                for (GraphPart entry : caseBodies) {
+                    if (entry != breakPart && entry.leadsTo(localData, this, code, breakPart, loops, throwStates, false)) {
+                        casesReachingTail.add(entry);
+                    }
+                }
+            }
+        }
 
         //Sort bodies by leadsto to proper handle clauses without a break statement
         loopi:
         for (int i = 0; !independentCases && i < caseBodies.size(); i++) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
             GraphPart b = caseBodies.get(i);
             for (int j = i + 1; j < caseBodies.size(); j++) {
                 GraphPart b2 = caseBodies.get(j);
-                if (b2.leadsTo(localData, this, code, b, loops, throwStates, false)) {
-                    if (b.leadsTo(localData, this, code, b2, loops, throwStates, false)) { //unstructured code
+                if (switchCaseLeadsTo(localData, b2, b, breakPart, casesReachingTail, loops, throwStates)) {
+                    if (switchCaseLeadsTo(localData, b, b2, breakPart, casesReachingTail, loops, throwStates)) { //unstructured code
                         continue;
                     }
                     caseBodies.remove(j);
@@ -6617,7 +6676,7 @@ public class Graph {
                     i--;
                     continue loopi;
                 } else if (j > i + 1) {
-                    if (b.leadsTo(localData, this, code, b2, loops, throwStates, false)) {
+                    if (switchCaseLeadsTo(localData, b, b2, breakPart, casesReachingTail, loops, throwStates)) {
                         caseBodies.remove(j);
                         caseBodies.add(i + 1, b2);
                         continue loopi;
@@ -6639,7 +6698,7 @@ public class Graph {
             List<GraphTargetItem> currentCaseCommands = new ArrayList<>();
             boolean willHaveBreak = false;
             if (i < caseBodies.size() - 1) {
-                if (independentCases || !caseBodies.get(i).leadsTo(localData, this, code, caseBodies.get(i + 1), loops, throwStates, false)) {
+                if (independentCases || !switchCaseLeadsTo(localData, caseBodies.get(i), caseBodies.get(i + 1), breakPart, casesReachingTail, loops, throwStates)) {
                     willHaveBreak = true;
                 }
             }
