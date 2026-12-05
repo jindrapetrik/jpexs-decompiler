@@ -434,6 +434,73 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
         Assert.assertEquals(actions.size(), parsed.size());
     }
 
+    @DataProvider(name = "largeLiteralConstructors")
+    public Object[][] largeLiteralConstructors() {
+        return new Object[][]{{"Array"}, {"Widget"}, {"InitArray"}, {"InitObject"}};
+    }
+
+    private ActionPush countedPush(Object value, int[] executions) {
+        return new ActionPush(value, swf.getCharset()) {
+            @Override
+            public boolean execute(LocalDataArea localData) {
+                executions[0]++;
+                return super.execute(localData);
+            }
+        };
+    }
+
+    @Test(dataProvider = "largeLiteralConstructors")
+    public void testGeneralPassDoesNotResimulateConstructorArgumentSuffixes(String constructor) throws Exception {
+        int count = 1024;
+        int[] executions = {0};
+        ActionList actions = ASMParser.parse(0, true, "Push \"receiver\"\nGetVariable\nPush \"field\"\n",
+                swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        actions.remove(actions.size() - 1); // The parser terminates the prefix with End.
+        for (int i = 0; i < count; i++) {
+            if (constructor.equals("InitObject")) {
+                actions.add(countedPush("key" + i, executions));
+            }
+            actions.add(countedPush((long) i, executions));
+        }
+        actions.add(new ActionPush((long) count, swf.getCharset()));
+        switch (constructor) {
+            case "InitArray":
+                actions.add(new com.jpexs.decompiler.flash.action.swf5.ActionInitArray());
+                break;
+            case "InitObject":
+                actions.add(new com.jpexs.decompiler.flash.action.swf5.ActionInitObject());
+                break;
+            default:
+                actions.add(new ActionPush(constructor, swf.getCharset()));
+                actions.add(new com.jpexs.decompiler.flash.action.swf5.ActionNewObject());
+        }
+        actions.add(new com.jpexs.decompiler.flash.action.swf5.ActionSetMember());
+        actions.add(new com.jpexs.decompiler.flash.action.special.ActionEnd());
+        Action.setActionsAddresses(actions, 0);
+        byte[] expected = Action.actionsToBytes(actions, true, swf.version);
+        new ActionDeobfuscator().actionListParsed(actions, swf);
+        Assert.assertEquals(Action.actionsToBytes(actions, true, swf.version), expected);
+        int values = constructor.equals("InitObject") ? 2 * count : count;
+        Assert.assertTrue(executions[0] <= values * 16,
+                "Constructor argument suffixes must not be reinterpreted quadratically: " + executions[0]);
+    }
+
+    @Test
+    public void testInitializerPushAtScriptEntryIsStillInterpreted() throws Exception {
+        int[] executions = {0};
+        ActionList parsed = new ActionList(swf.getCharset(), swf.version);
+        parsed.add(countedPush(3L, executions));
+        parsed.add(new com.jpexs.decompiler.flash.action.swf5.ActionInitArray());
+        parsed.add(new com.jpexs.decompiler.flash.action.special.ActionEnd());
+        Action.setActionsAddresses(parsed, 0);
+        FastActionList actions = new FastActionList(parsed);
+        java.lang.reflect.Method method = ActionDeobfuscator.class.getDeclaredMethod("removeObfuscationIfs",
+                FastActionList.class, Map.class, boolean.class);
+        method.setAccessible(true);
+        method.invoke(new ActionDeobfuscator(), actions, Collections.emptyMap(), true);
+        Assert.assertTrue(executions[0] > 0, "Script-entry stack underflow uses undefined values");
+    }
+
     private String constantPoolDispatcherBeforeInitialization(int count, boolean savedValue) {
         return (savedValue ? "Push 42\n" : "") + "Jump setup\n"
                 + "body: Push constant0, 1\nSetVariable\n"

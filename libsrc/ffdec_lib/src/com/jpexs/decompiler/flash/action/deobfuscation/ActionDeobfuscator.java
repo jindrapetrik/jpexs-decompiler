@@ -76,6 +76,7 @@ import com.jpexs.decompiler.flash.action.swf5.ActionInitArray;
 import com.jpexs.decompiler.flash.action.swf5.ActionInitObject;
 import com.jpexs.decompiler.flash.action.swf5.ActionLess2;
 import com.jpexs.decompiler.flash.action.swf5.ActionModulo;
+import com.jpexs.decompiler.flash.action.swf5.ActionNewObject;
 import com.jpexs.decompiler.flash.action.swf5.ActionPushDuplicate;
 import com.jpexs.decompiler.flash.action.swf5.ActionReturn;
 import com.jpexs.decompiler.flash.action.swf5.ActionToNumber;
@@ -393,6 +394,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
 
         Map<ActionItem, ActionConstantPool> pools = getKnownConstantPools(actions);
         Set<ActionItem> loopHeaders = getLoopHeaders(actions);
+        Set<ActionItem> unproductivePushes = getUnproductivePushStarts(actions);
         LocalDataArea localData = new LocalDataArea(new Stage(null), true);
         localData.stack = new FixItemCounterStack();
         ExecutionResult result = new ExecutionResult();
@@ -404,6 +406,10 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             }
 
             ActionItem actionItem = iterator.next();
+            if (!first && unproductivePushes.contains(actionItem)) {
+                // This empty-stack attempt cannot produce a replacement.
+                continue;
+            }
             result.clear();
             localData.clear();
 
@@ -427,7 +433,11 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             executeActions(actionItem, localData, pools.get(actionItem), result, fakeFunctions, useVariables, first, loopHeaders);
 
             if (result.item != null && result.resultValue == null) {
-                ret |= replaceExecutionResult(actions, iterator, actionItem, result, true);
+                boolean changed = replaceExecutionResult(actions, iterator, actionItem, result, true);
+                ret |= changed;
+                if (changed && !unproductivePushes.isEmpty()) {
+                    unproductivePushes = getUnproductivePushStarts(actions);
+                }
             }
 
             first = false;
@@ -435,6 +445,41 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
 
         //actions.setExcludedFlags(false);
         return ret;
+    }
+
+    /** Push runs that cannot produce a result before interpretation stops. */
+    private Set<ActionItem> getUnproductivePushStarts(FastActionList actions) {
+        Set<ActionItem> result = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<ActionItem> pushes = new ArrayList<>();
+        for (ActionItem item : actions) {
+            if (item.action instanceof ActionPush && ((ActionPush) item.action).values.size() == 1) {
+                pushes.add(item);
+                continue;
+            }
+            if (item.action instanceof ActionNewObject) {
+                // Constructors are not interpreted. Starting at any of their
+                // consecutive pushes stops here without a result to replace.
+                result.addAll(pushes);
+            } else if (!pushes.isEmpty() && (item.action instanceof ActionInitArray || item.action instanceof ActionInitObject)) {
+                Object value = ((ActionPush) pushes.get(pushes.size() - 1).action).values.get(0);
+                if (value instanceof Number) {
+                    double count = ((Number) value).doubleValue();
+                    int slotsPerItem = item.action instanceof ActionInitObject ? 2 : 1;
+                    if (count > 0 && count <= Integer.MAX_VALUE / slotsPerItem && count == Math.floor(count)) {
+                        long requiredValues = (long) count * slotsPerItem;
+                        // Including the count, a complete initializer needs
+                        // requiredValues + 1 pushes. No interior suffix can
+                        // produce a replacement before that stack underflow.
+                        int firstIncomplete = (int) Math.max(0, pushes.size() - requiredValues);
+                        for (int i = firstIncomplete; i < pushes.size(); i++) {
+                            result.add(pushes.get(i));
+                        }
+                    }
+                }
+            }
+            pushes.clear();
+        }
+        return result;
     }
 
     private boolean replaceExecutionResult(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result, boolean allActionsReachable) throws InterruptedException {
