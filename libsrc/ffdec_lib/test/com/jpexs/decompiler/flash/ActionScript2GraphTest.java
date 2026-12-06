@@ -562,6 +562,56 @@ public class ActionScript2GraphTest {
         return new Object[][]{{false}, {true}};
     }
 
+    @DataProvider(name = "nestedOverlappingFunctions")
+    public Object[][] nestedOverlappingFunctions() {
+        return new Object[][]{{false, 2}, {true, 2}, {false, 3}, {true, 3}};
+    }
+
+    @Test(dataProvider = "nestedOverlappingFunctions")
+    public void testNestedFunctionBodyCanExtendBeyondEnclosingFunction(boolean function2, int depth) throws Exception {
+        SWF swf = new SWF();
+        String definition = function2
+                ? "DefineFunction2 \"level%d\", 0, 1, false, false, false, false, false, false, false, false, false {\n"
+                : "DefineFunction \"level%d\", 0 {\n";
+        StringBuilder pcode = new StringBuilder();
+        for (int i = 0; i < depth; i++) {
+            pcode.append(String.format(definition, i));
+        }
+        pcode.append("Push \"flag\"\nGetVariable\nIf tail\nPush undefined\nReturn\n"
+                + "tail: Push \"nestedTail\"\nTrace\nPush undefined\nReturn\n");
+        for (int i = 0; i < depth; i++) {
+            pcode.append("}\n");
+        }
+        pcode.append("Push \"outside\"\nTrace\nEnd\n");
+        ActionList actions = ASMParser.parse(0, true, pcode.toString(), swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        Action cutoff = actions.stream().filter(a -> a instanceof ActionPush
+                && ((ActionPush) a).values.contains(com.jpexs.decompiler.flash.ecma.Undefined.INSTANCE)).findFirst().get();
+        int level = 0;
+        for (Action action : actions) {
+            if (action instanceof com.jpexs.decompiler.graph.GraphSourceItemContainer && ++level < depth) {
+                com.jpexs.decompiler.graph.GraphSourceItemContainer container = (com.jpexs.decompiler.graph.GraphSourceItemContainer) action;
+                container.setContainerSize(0, cutoff.getAddress() - action.getAddress() - container.getHeaderSize());
+            }
+        }
+        for (int mode : new int[]{0, 1}) {
+            String result = decompile(swf, new DoActionTag(swf), actions, mode);
+            Assert.assertFalse(result.contains("Decompilation error"), result);
+            for (int i = 0; i < depth; i++) {
+                Assert.assertEquals(result.split("function level" + i + "\\(", -1).length - 1, 1, result);
+            }
+            Assert.assertEquals(result.split("trace\\(\"nestedTail\"\\)", -1).length - 1, 1, result);
+            Assert.assertFalse(result.contains("\"outside\""), "The parent must keep its own execution boundary: " + result);
+        }
+        com.jpexs.decompiler.flash.action.ActionGraph graph = new com.jpexs.decompiler.flash.action.ActionGraph(
+                false, new HashMap<>(), "", false, false, actions, new HashMap<>(), new HashMap<>(), new HashMap<>(),
+                swf.version, swf.getCharset(), 0);
+        for (int i = 0; i < depth; i++) {
+            String name = "function level" + i;
+            graph = (com.jpexs.decompiler.flash.action.ActionGraph) graph.getSubGraphs().entrySet().stream()
+                    .filter(entry -> entry.getKey().endsWith(name)).findFirst().get().getValue();
+        }
+    }
+
     @Test(dataProvider = "overlappingFunctionTails", timeOut = 10000)
     public void testBackwardJumpRedeclaringFunctionRemainsExternal(boolean function2) throws Exception {
         int timeout = Configuration.decompilationTimeoutSingleMethod.get();

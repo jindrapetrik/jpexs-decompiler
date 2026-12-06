@@ -81,6 +81,7 @@ import com.jpexs.decompiler.graph.SecondPassData;
 import com.jpexs.decompiler.graph.SecondPassException;
 import com.jpexs.decompiler.graph.StopPartKind;
 import com.jpexs.decompiler.graph.ThrowState;
+import com.jpexs.decompiler.graph.TranslateException;
 import com.jpexs.decompiler.graph.TranslateStack;
 import com.jpexs.decompiler.graph.model.BinaryOpItem;
 import com.jpexs.decompiler.graph.model.BreakItem;
@@ -216,6 +217,7 @@ public class ActionGraph extends Graph {
     public LinkedHashMap<String, Graph> getSubGraphs() {
         LinkedHashMap<String, Graph> subgraphs = new LinkedHashMap<>();
         List<Action> alist = ((ActionGraphSource) code).getActions();
+        List<Action> completeActions = getGraphCode().getCompleteActions();
         int ip = 0;
         for (Action action : alist) {
             if ((action instanceof GraphSourceItemContainer) && ((action instanceof ActionDefineFunction) || (action instanceof ActionDefineFunction2))) {
@@ -230,18 +232,22 @@ public class ActionGraph extends Graph {
                         startIps.add(0);
                         continue;
                     }
-                    int startIp = Action.adr2ip(alist, endAddr);
+                    int startIp = Action.adr2ip(completeActions, endAddr);
+                    int endIp = Action.adr2ip(completeActions, endAddr + size);
+                    if (startIp < 0 || endIp < startIp) {
+                        throw new TranslateException("Invalid action container range " + endAddr + "-" + (endAddr + size));
+                    }
                     startIps.add(startIp);
-                    outs.add(new ActionList(alist.subList(0, Action.adr2ip(alist, endAddr + size)), getGraphCode().getCharset()));
+                    outs.add(new ActionList(completeActions.subList(0, endIp), getGraphCode().getCharset()));
                     endAddr += size;
                 }
 
                 for (int i = 0; i < outs.size(); i++) {
                     ActionList al = outs.get(i);
                     int startIp = startIps.get(i);
-                    subgraphs.put("loc" + Helper.formatAddress(code.pos2adr(ip)) + ": function " + functionName,
-                            new ActionGraph(needsUninitializedClassFieldsDetection, uninitializedClassTraits, "", false, false, al, new HashMap<>(), new HashMap<>(), new HashMap<>(), ((ActionGraphSource) code).version, ((ActionGraphSource) getGraphCode()).getCharset(), startIp)
-                    );
+                    ActionGraph subgraph = new ActionGraph(needsUninitializedClassFieldsDetection, uninitializedClassTraits, "", false, false, al, new HashMap<>(), new HashMap<>(), new HashMap<>(), ((ActionGraphSource) code).version, ((ActionGraphSource) getGraphCode()).getCharset(), startIp);
+                    subgraph.getGraphCode().setCompleteActions(completeActions);
+                    subgraphs.put("loc" + Helper.formatAddress(code.pos2adr(ip)) + ": function " + functionName, subgraph);
                 }
             }
             ip++;
@@ -379,12 +385,18 @@ public class ActionGraph extends Graph {
      * @throws InterruptedException On interruption
      */
     public static List<GraphTargetItem> translateViaGraph(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage) throws InterruptedException {
+        return translateViaGraph(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, secondPassData,
+                insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path,
+                charset, startIp, registerUsage, code);
+    }
+
+    static List<GraphTargetItem> translateViaGraph(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage, List<Action> completeCode) throws InterruptedException {
         ActionSecondPassContext context = ActionSecondPassContext.current();
         if (context != null && secondPassData == null) {
             ActionSecondPassContext.GraphKey key = context.getKey(code, startIp, path);
             if (context.isCollecting()) {
                 try {
-                    return translateViaGraphOnce(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, null, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage);
+                    return translateViaGraphOnce(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, null, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage, completeCode);
                 } catch (SecondPassException spe) {
                     context.put(key, spe.getData());
                     return spe.getFirstPassResult();
@@ -397,7 +409,7 @@ public class ActionGraph extends Graph {
                 HashMap<String, GraphTargetItem> functionsBackup = new LinkedHashMap<>(functions);
                 context.startCollecting();
                 try {
-                    translateViaGraph(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, null, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage);
+                    translateViaGraph(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, null, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage, completeCode);
                 } finally {
                     context.startRendering();
                 }
@@ -410,11 +422,12 @@ public class ActionGraph extends Graph {
             secondPassData = collectedData;
         }
 
-        return translateViaGraphOnce(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, secondPassData, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage);
+        return translateViaGraphOnce(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, secondPassData, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage, completeCode);
     }
 
-    private static List<GraphTargetItem> translateViaGraphOnce(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage) throws InterruptedException {
+    private static List<GraphTargetItem> translateViaGraphOnce(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage, List<Action> completeCode) throws InterruptedException {
         ActionGraph g = new ActionGraph(needsUninitializedClassFieldsDetection, uninitializedClassTraits, path, insideDoInitAction, insideFunction, code, registerNames, variables, functions, version, charset, startIp);
+        g.getGraphCode().setCompleteActions(completeCode);
         g.registerUsage = registerUsage;
         g.sharesOperandStack = registerUsage != null;
         ActionLocalData localData = new ActionLocalData(secondPassData, insideDoInitAction, registerNames, uninitializedClassTraits, usedDeobfuscations, new ArrayList<>(), new ArrayList<>());
