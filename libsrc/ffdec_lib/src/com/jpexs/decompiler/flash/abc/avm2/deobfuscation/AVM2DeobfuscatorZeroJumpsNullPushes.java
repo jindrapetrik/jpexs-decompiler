@@ -39,6 +39,11 @@ import com.jpexs.decompiler.flash.abc.types.traits.Trait;
 import com.jpexs.decompiler.flash.helpers.SWFDecompilerAdapter;
 import com.jpexs.helpers.CancellableWorker;
 import com.jpexs.helpers.Reference;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -78,7 +83,7 @@ public class AVM2DeobfuscatorZeroJumpsNullPushes extends SWFDecompilerAdapter {
      * @throws InterruptedException On interrupt
      */
     protected boolean removeZeroJumps(AVM2Code code, MethodBody body, Reference<Integer> minChangedIpRef) throws InterruptedException {
-        boolean result = false;
+        Set<AVM2Instruction> removed = Collections.newSetFromMap(new IdentityHashMap<>());
         int minChangedIp = -1;
         for (int i = 0; i < code.code.size(); i++) {
             AVM2Instruction ins = code.code.get(i);
@@ -91,14 +96,15 @@ public class AVM2DeobfuscatorZeroJumpsNullPushes extends SWFDecompilerAdapter {
                     if (minChangedIp == -1) {
                         minChangedIp = i;
                     }
-                    code.removeInstruction(i, body);
-                    i--;
-                    result = true;
+                    removed.add(ins);
                 }
             }
         }
         minChangedIpRef.setVal(minChangedIp);
-        return result;
+        if (!removed.isEmpty()) {
+            code.removeInstructions(removed, body);
+        }
+        return !removed.isEmpty();
     }
 
     /**
@@ -130,6 +136,78 @@ public class AVM2DeobfuscatorZeroJumpsNullPushes extends SWFDecompilerAdapter {
      * @throws InterruptedException On interrupt
      */
     protected boolean removeNullPushes(AVM2Code code, MethodBody body) throws InterruptedException {
+        boolean candidate = false;
+        for (int i = 1; i < code.code.size(); i++) {
+            if (code.code.get(i).definition instanceof PopIns
+                    && (isSimplePush(code.code.get(i - 1).definition)
+                    || i > 1 && code.code.get(i - 1).definition instanceof NotIns
+                    && isSimplePush(code.code.get(i - 2).definition))) {
+                candidate = true;
+                break;
+            }
+        }
+        if (!candidate) {
+            return false;
+        }
+        Set<Long> offsets = code.getImportantOffsets(body, true);
+        Set<Long> boundaries = new HashSet<>();
+        long address = code.code.isEmpty() ? 0 : code.code.get(0).getAddress();
+        if (address < 0) {
+            return removeNullPushesIndividually(code, body);
+        }
+        for (AVM2Instruction ins : code.code) {
+            if (ins.getAddress() != address || ins.getBytesLength() <= 0) {
+                return removeNullPushesIndividually(code, body);
+            }
+            boundaries.add(address);
+            address += ins.getBytesLength();
+        }
+        boundaries.add(address);
+        if (!boundaries.containsAll(offsets)) {
+            return removeNullPushesIndividually(code, body);
+        }
+
+        List<AVM2Instruction> kept = new ArrayList<>();
+        List<Boolean> important = new ArrayList<>();
+        Set<AVM2Instruction> removed = Collections.newSetFromMap(new IdentityHashMap<>());
+        boolean pendingBoundary = false;
+        for (AVM2Instruction ins : code.code) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            boolean boundary = pendingBoundary || offsets.contains(ins.getAddress());
+            pendingBoundary = false;
+            int count = kept.size();
+            int first = -1;
+            if (ins.definition instanceof PopIns && !boundary) {
+                if (count > 0 && isSimplePush(kept.get(count - 1).definition)) {
+                    first = count - 1;
+                } else if (count > 1 && kept.get(count - 1).definition instanceof NotIns
+                        && !important.get(count - 1) && isSimplePush(kept.get(count - 2).definition)) {
+                    first = count - 2;
+                }
+            }
+            if (first >= 0) {
+                // A target at the removed push moves to the next surviving
+                // instruction. Keep that boundary when further pairs collapse.
+                pendingBoundary = important.get(first);
+                removed.add(ins);
+                while (kept.size() > first) {
+                    removed.add(kept.remove(kept.size() - 1));
+                    important.remove(important.size() - 1);
+                }
+            } else {
+                kept.add(ins);
+                important.add(boundary);
+            }
+        }
+        if (!removed.isEmpty()) {
+            code.removeInstructions(removed, body);
+        }
+        return !removed.isEmpty();
+    }
+
+    private boolean removeNullPushesIndividually(AVM2Code code, MethodBody body) throws InterruptedException {
         boolean result = false;
         Set<Long> offsets = code.getImportantOffsets(body, true);
 

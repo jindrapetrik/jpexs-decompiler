@@ -348,6 +348,7 @@ import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.Stack;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -4043,7 +4044,22 @@ public class AVM2Code implements Cloneable {
      * @throws InterruptedException On interrupt
      */
     public void removeIgnored(MethodBody body) throws InterruptedException {
-        if (removeIgnoredInBatch(body)) {
+        removeInstructions(AVM2Instruction::isIgnored, body);
+    }
+
+    /**
+     * Removes selected instructions without changing other ignored flags.
+     *
+     * @param instructions Instructions to remove
+     * @param body Method body
+     * @throws InterruptedException On interrupt
+     */
+    public void removeInstructions(Set<AVM2Instruction> instructions, MethodBody body) throws InterruptedException {
+        removeInstructions(instructions::contains, body);
+    }
+
+    private void removeInstructions(Predicate<AVM2Instruction> remove, MethodBody body) throws InterruptedException {
+        if (removeInstructionsInBatch(remove, body)) {
             return;
         }
         // Preserve the original offset handling for malformed instruction
@@ -4052,7 +4068,7 @@ public class AVM2Code implements Cloneable {
             if (CancellableWorker.isInterrupted()) {
                 throw new InterruptedException();
             }
-            if (code.get(i).isIgnored()) {
+            if (remove.test(code.get(i))) {
                 removeInstruction(i, body);
                 i--;
             }
@@ -4060,17 +4076,18 @@ public class AVM2Code implements Cloneable {
     }
 
     /**
-     * Removes ignored instructions with one offset update. Returns false without
+     * Removes selected instructions with one offset update. Returns false without
      * changing the code if its addresses require the individual-removal path.
      *
+     * @param remove Instructions to remove
      * @param body Method body
      * @return Whether the instructions were handled
      * @throws InterruptedException On interrupt
      */
-    private boolean removeIgnoredInBatch(MethodBody body) throws InterruptedException {
+    private boolean removeInstructionsInBatch(Predicate<AVM2Instruction> remove, MethodBody body) throws InterruptedException {
         boolean found = false;
         for (AVM2Instruction ins : code) {
-            if (ins.isIgnored()) {
+            if (remove.test(ins)) {
                 found = true;
                 break;
             }
@@ -4098,7 +4115,7 @@ public class AVM2Code implements Cloneable {
             addresses[i] = address;
             removedBefore[i] = removed;
             address += length;
-            if (ins.isIgnored()) {
+            if (remove.test(ins)) {
                 removed += length;
             }
         }
@@ -4108,7 +4125,7 @@ public class AVM2Code implements Cloneable {
         // Targets at a removed instruction map to the next surviving instruction.
         // Include the end of the code for exception ranges and trailing removals.
         for (AVM2Instruction ins : code) {
-            if (ins.isIgnored()) {
+            if (remove.test(ins)) {
                 continue;
             }
             if (ins.definition instanceof IfTypeIns || ins.definition instanceof LookupSwitchIns) {
@@ -4145,13 +4162,13 @@ public class AVM2Code implements Cloneable {
             public int updateOperandOffset(long insAddr, long targetAddress, int offset) {
                 // Targets of instructions that will disappear cannot affect
                 // the surviving code, and may not be instruction boundaries.
-                if (insAddr != -1 && code.get(Arrays.binarySearch(addresses, insAddr)).isIgnored()) {
+                if (insAddr != -1 && remove.test(code.get(Arrays.binarySearch(addresses, insAddr)))) {
                     return offset;
                 }
                 return offset + shift(insAddr) - shift(targetAddress);
             }
         }, body);
-        code.removeIf(AVM2Instruction::isIgnored);
+        code.removeIf(remove);
         return true;
     }
 
