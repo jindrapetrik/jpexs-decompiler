@@ -22,6 +22,9 @@ import com.jpexs.decompiler.flash.abc.avm2.model.ThrowAVM2Item;
 import com.jpexs.decompiler.flash.action.Action;
 import com.jpexs.decompiler.flash.action.ActionGraphSource;
 import com.jpexs.decompiler.flash.action.special.ActionEnd;
+import com.jpexs.decompiler.flash.action.swf4.ActionIf;
+import com.jpexs.decompiler.flash.action.swf4.ActionJump;
+import com.jpexs.decompiler.flash.action.swf4.ActionTrace;
 import com.jpexs.decompiler.graph.model.GotoItem;
 import com.jpexs.decompiler.graph.model.IfItem;
 import com.jpexs.decompiler.graph.model.LabelItem;
@@ -34,11 +37,13 @@ import com.jpexs.decompiler.graph.model.UniversalLoopItem;
 import com.jpexs.decompiler.graph.model.NotItem;
 import com.jpexs.decompiler.graph.model.PushItem;
 import com.jpexs.helpers.utf8.Utf8Helper;
+import com.jpexs.helpers.Reference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -46,6 +51,63 @@ import org.testng.annotations.DataProvider;
 
 /** Regression tests for goto processing. */
 public class GraphGotoTest {
+
+    @DataProvider(name = "loopBreakJumpTargets")
+    public Object[][] loopBreakJumpTargets() {
+        return new Object[][]{{"same", true}, {"direct", true}, {"chain", true}, {"nested", true},
+            {"side effect", false}, {"conditional", false}, {"multiple instructions", false},
+            {"cycle", false}, {"inactive", false}};
+    }
+
+    @Test(dataProvider = "loopBreakJumpTargets", timeOut = 10000)
+    public void testLoopExitThroughJumpAliasEmitsBreakWithoutDuplicatingTail(String kind, boolean expectBreak) throws InterruptedException {
+        List<Action> actions = new ArrayList<>(Arrays.asList(new ActionJump(0, Utf8Helper.charsetName),
+                new ActionJump(0, Utf8Helper.charsetName), new ActionEnd(), new ActionEnd(), new ActionEnd()));
+        if (kind.equals("side effect")) {
+            actions.set(0, new ActionTrace());
+        } else if (kind.equals("conditional")) {
+            actions.set(0, new ActionIf(0, Utf8Helper.charsetName));
+        }
+        Action.setActionsAddresses(actions, 0);
+        GraphSource source = new ActionGraphSource("", false, actions, 10,
+                new HashMap<>(), new HashMap<>(), new HashMap<>(), Utf8Helper.charsetName, 0);
+        Graph graph = new Graph(null, source, Collections.emptyList(), 0);
+        GraphPart exit = new GraphPart(0, kind.equals("multiple instructions") ? 1 : 0);
+        GraphPart middle = new GraphPart(1, 1);
+        GraphPart target = new GraphPart(2, 2);
+        GraphPart header = new GraphPart(3, 3);
+        GraphPart otherHeader = new GraphPart(4, 4);
+        exit.nextParts.add(kind.equals("direct") ? target : middle);
+        middle.nextParts.add(kind.equals("cycle") ? exit : target);
+        Loop loop = new Loop(42, header, kind.equals("same") ? target : exit);
+        loop.phase = kind.equals("inactive") ? 2 : 1;
+        List<Loop> loops = new ArrayList<>(Collections.singletonList(loop));
+        if (kind.equals("nested")) {
+            Loop inner = new Loop(43, otherHeader, header);
+            inner.phase = 1;
+            loops.add(inner);
+        }
+        CommentItem after = new CommentItem("shared tail");
+        List<GraphTargetItem> shared = commands(after);
+        HashMap<GraphPart, List<GraphTargetItem>> partCodes = new HashMap<>();
+        partCodes.put(target, shared);
+        HashMap<GraphPart, Integer> partPositions = new HashMap<>();
+        partPositions.put(target, 0);
+        List<GraphTargetItem> result = graph.printGraph(new Reference<>(false), new ArrayList<>(), partCodes,
+                partPositions, new HashSet<>(Collections.singletonList(target)), new BaseLocalData() { },
+                new TranslateStack("test"), new HashSet<>(Arrays.asList(exit, middle, target, header, otherHeader)),
+                null, target, Collections.emptyList(), Collections.emptyList(), loops, Collections.emptyList(), 0, "test");
+        Assert.assertEquals(result.size(), 1);
+        if (expectBreak) {
+            Assert.assertTrue(result.get(0) instanceof BreakItem);
+            Assert.assertEquals(((BreakItem) result.get(0)).loopId, 42);
+            Assert.assertEquals(shared, Collections.singletonList(after));
+        } else {
+            Assert.assertTrue(result.get(0) instanceof GotoItem, "A nonempty or unrelated exit must remain a goto");
+        }
+        Assert.assertEquals(countIdentity(shared, after), 1);
+        Assert.assertEquals(countIdentity(result, after), 0);
+    }
 
     @DataProvider(name = "stackScopeEnds")
     public Object[][] stackScopeEnds() {

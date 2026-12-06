@@ -4488,6 +4488,27 @@ public class Graph {
         return false;
     }
 
+    /** A break may reach the destination of an empty jump exit directly. */
+    private boolean isLoopBreakTarget(GraphPart boundary, GraphPart part) {
+        if (boundary == part) {
+            return true;
+        }
+        if (boundary == null || boundary.start != boundary.end || boundary.start < 0
+                || boundary.start >= code.size() || !code.get(boundary.start).isJump()) {
+            return false;
+        }
+        Set<GraphPart> visited = new HashSet<>();
+        while (boundary != null && visited.add(boundary) && boundary.start == boundary.end
+                && boundary.start >= 0 && boundary.start < code.size()
+                && code.get(boundary.start).isJump() && boundary.nextParts.size() == 1) {
+            boundary = boundary.nextParts.get(0);
+            if (boundary == part) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Checks whether part can be continue of a loop. Defaults to true. Override
      * this method to provide custom behavior.
@@ -4790,7 +4811,7 @@ public class Graph {
                     }
                     continue;
                 }
-                if (el.loopBreak == part) {
+                if (isLoopBreakTarget(el.loopBreak, part)) {
                     if (currentLoop != null) {
                         currentLoop.phase = 0;
                     }
