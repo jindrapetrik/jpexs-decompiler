@@ -61,6 +61,9 @@ public class ActionInitObject extends Action {
         }
 
         int num = (int) (double) lda.popAsNumber();
+        if (num > MAX_UNKNOWN_ARGUMENTS && num > lda.stack.size() / 2) {
+            return false;
+        }
         if (!lda.stackHasMinSize(2 * num)) {
             return false;
         }
@@ -82,8 +85,8 @@ public class ActionInitObject extends Action {
         List<GraphTargetItem> values = new ArrayList<>();
         List<GraphTargetItem> names = new ArrayList<>();
         for (long l = 0; l < numArgs; l++) {
-            values.add(stack.pop());
-            names.add(stack.pop());
+            values.add(popInitializerArgument(stack, numArgs));
+            names.add(popInitializerArgument(stack, numArgs));
         }
         stack.push(new InitObjectActionItem(this, lineStartAction, names, values));
     }

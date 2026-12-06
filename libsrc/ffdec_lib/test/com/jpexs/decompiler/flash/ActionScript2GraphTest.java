@@ -25,10 +25,12 @@ import com.jpexs.decompiler.flash.action.special.ActionUnknown;
 import com.jpexs.decompiler.flash.action.swf4.ActionPush;
 import com.jpexs.decompiler.flash.action.swf4.ActionTrace;
 import com.jpexs.decompiler.flash.action.swf5.ActionGetMember;
+import com.jpexs.decompiler.flash.action.swf5.ActionConstantPool;
 import com.jpexs.decompiler.flash.action.swf5.ActionSetMember;
 import com.jpexs.decompiler.flash.action.swf5.ActionStoreRegister;
 import com.jpexs.decompiler.flash.action.parser.pcode.ASMParser;
 import com.jpexs.decompiler.flash.action.parser.script.ActionScript2Parser;
+import com.jpexs.decompiler.flash.action.parser.script.ActionSourceGenerator;
 import com.jpexs.decompiler.flash.configuration.Configuration;
 import com.jpexs.decompiler.flash.helpers.CodeFormatting;
 import com.jpexs.decompiler.flash.helpers.HighlightedTextWriter;
@@ -38,8 +40,14 @@ import com.jpexs.decompiler.flash.tags.DefineSpriteTag;
 import com.jpexs.decompiler.flash.tags.ExportAssetsTag;
 import com.jpexs.decompiler.flash.tags.base.ASMSource;
 import com.jpexs.helpers.utf8.Utf8Helper;
+import com.jpexs.decompiler.graph.GraphSourceItem;
+import com.jpexs.decompiler.graph.GraphTargetItem;
+import com.jpexs.decompiler.graph.model.BreakItem;
+import com.jpexs.decompiler.graph.model.IfItem;
+import com.jpexs.decompiler.graph.model.UniversalLoopItem;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.testng.Assert;
@@ -79,6 +87,31 @@ public class ActionScript2GraphTest {
         Action.actionsToSource(new HashMap<>(), tag, actions, "", writer, swf.getCharset());
         writer.finishHilights();
         return writer.toString().trim().replace("\r\n", "\n");
+    }
+
+    @DataProvider(name = "dynamicCharacterCodeNames")
+    public Object[][] dynamicCharacterCodeNames() {
+        return new Object[][]{
+            {"MBCharToAscii", "mbord", false}, {"MBCharToAscii", "mbord", true},
+            {"CharToAscii", "ord", false}, {"CharToAscii", "ord", true}
+        };
+    }
+
+    @Test(dataProvider = "dynamicCharacterCodeNames")
+    public void testCharacterCodeInDynamicVariableName(String instruction, String function, boolean write) throws Exception {
+        SWF swf = new SWF();
+        DoActionTag tag = new DoActionTag(swf);
+        String pcode = "Push \"prefix\", \"letter\"\nGetVariable\n" + instruction
+                + "\nPush 2\nBitRShift\nAdd2\n"
+                + (write ? "Push 7\nSetVariable\n" : "GetVariable\nTrace\n");
+        List<Action> actions = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        for (int mode : new int[]{0, 1}) {
+            String result = decompile(swf, tag, actions, mode);
+            Assert.assertTrue(result.contains(function + "(letter) >> 2"), result);
+            Assert.assertTrue(result.startsWith(write ? "set(" : "trace(eval("), result);
+            List<Action> recompiled = new ActionScript2Parser(swf, tag).actionsFromString(result, swf.getCharset());
+            Assert.assertEquals(decompile(swf, tag, recompiled, mode), result);
+        }
     }
 
     private String duplicatedComparisonChain(String value, boolean reverse, boolean equal, boolean fallback, boolean assignments) {
@@ -341,9 +374,242 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result), result);
     }
 
+    @Test(dataProvider = "conditionalSharedTailPaths")
+    public void testConditionalSharedTailWithJumpPrefixPreservesEveryPath(boolean initialized, Object counter, boolean splitStack) throws Exception {
+        String sharedTail = (splitStack ? "loadCount: GetVariable\nJump incrementCount\nincrementCount: " : "GetVariable\n")
+                + "Increment\nSetVariable\nPush \"result\", \"SHARED\"\nSetVariable\nJump after\n";
+        String pcode = "Push \"sharedCount\", 0, \"result\", \"SKIPPED\"\nSetVariable\nSetVariable\nJump test\n"
+                + "shared: Push \"sharedCount\", \"sharedCount\"\n" + (splitStack ? "Jump loadCount\n" : sharedTail)
+                + "test: Push \"initialized\"\nGetVariable\nIf already\n"
+                + "Push \"counter\", 0\nSetVariable\nPush \"initialized\", true\nSetVariable\nJump shared\n"
+                + "already: Push \"counter\"\nGetVariable\nPush 1\nGreater\nIf after\n"
+                + "Push \"counter\", \"counter\"\nGetVariable\nDecrement\nSetVariable\n"
+                + "Push \"counter\"\nGetVariable\nPush -2\nLess2\nNot\nIf keep\nPush \"counter\", -2\nSetVariable\n"
+                + "keep: Jump shared\n" + (splitStack ? sharedTail : "")
+                + "after: Push \"counter\", \"counter\"\nGetVariable\nIncrement\nSetVariable\n";
+        SWF swf = new SWF();
+        List<Action> original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        for (int mode : new int[]{0, 1}) {
+            String result = decompile(swf, new DoActionTag(swf), original, mode);
+            Assert.assertFalse(result.contains("§§"), result);
+            Assert.assertEquals(result.split("\"SHARED\"", -1).length - 1, 1, result);
+            List<Action> compiled = new ActionScript2Parser(swf, new DoActionTag(swf)).actionsFromString(result, Utf8Helper.charsetName);
+            LocalDataArea before = runConditionalSharedTail(original, initialized, counter);
+            LocalDataArea after = runConditionalSharedTail(compiled, initialized, counter);
+            Assert.assertEquals(after.localVariables, before.localVariables, result);
+        }
+    }
+
+    @DataProvider(name = "nestedConditionalTailPaths")
+    public Object[][] nestedConditionalTailPaths() {
+        List<Object[]> paths = new ArrayList<>();
+        for (boolean initialized : new boolean[]{false, true}) {
+            for (Object counter : new Object[]{-1L, 0L, 1L, 2L, 3L, 4L, Double.NaN, "invalid"}) {
+                paths.add(new Object[]{initialized, counter});
+            }
+        }
+        return paths.toArray(new Object[0][]);
+    }
+
+    @Test(dataProvider = "nestedConditionalTailPaths")
+    public void testNestedConditionalTailsPreserveEveryPathWithoutDuplication(boolean initialized, Object counter) throws Exception {
+        String pcode = "Push \"sharedCount\", 0, \"testCount\", 0\nSetVariable\nSetVariable\n"
+                + "Push \"initialized\"\nGetVariable\nNot\nIf alternate\n"
+                + "Push \"result\", \"FIRST\"\nSetVariable\n"
+                + "outerShared: Push \"sharedCount\", \"sharedCount\"\nGetVariable\nIncrement\nSetVariable\n"
+                + "Push \"marker\", \"SHARED\"\nSetVariable\nJump after\n"
+                + "alternate: Push \"prefix\", \"PREFIX\"\nSetVariable\n"
+                + "Push \"counter\"\nGetVariable\nPush 2\nLess2\nNot\nIf secondChoice\n"
+                + "Push \"result\", \"LOW\", \"gate\", \"counter\"\nGetVariable\nPush 0\nLess2\nSetVariable\nSetVariable\n"
+                + "innerShared: Push \"testCount\", \"testCount\"\nGetVariable\nIncrement\nSetVariable\n"
+                + "Push \"gate\"\nGetVariable\nNot\nIf after\nJump outerShared\n"
+                + "secondChoice: Push \"counter\"\nGetVariable\nPush 4\nLess2\nNot\nIf lastChoice\n"
+                + "Push \"result\", \"HIGH\", \"gate\", \"counter\"\nGetVariable\nPush 2\nEquals2\nSetVariable\nSetVariable\nJump innerShared\n"
+                + "lastChoice: Push \"result\", \"DEFAULT\", \"gate\", false\nSetVariable\nSetVariable\n"
+                + "after: Push \"counter\", \"counter\"\nGetVariable\nIncrement\nSetVariable\n";
+        SWF swf = new SWF();
+        List<Action> original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        for (int mode : new int[]{0, 1}) {
+            String result = decompile(swf, new DoActionTag(swf), original, mode);
+            Assert.assertFalse(result.contains("§§"), result);
+            for (String marker : new String[]{"PREFIX", "DEFAULT", "LOW", "HIGH", "FIRST", "SHARED"}) {
+                Assert.assertEquals(result.split("\"" + marker + "\"", -1).length - 1, 1, result);
+            }
+            byte[] bytes = Action.actionsToBytes(original, true, swf.version);
+            ActionList parsed = ActionListReader.readActionList(null, new ArrayList<>(), new SWFInputStream(swf, bytes),
+                    swf.version, 0, bytes.length, "", mode);
+            List<GraphTargetItem> tree = Action.actionsToTree(new HashSet<>(), false, new HashMap<>(), false, false,
+                    parsed, swf.version, 0, "", swf.getCharset());
+            LocalDataArea before = runConditionalSharedTail(original, initialized, counter);
+            LocalDataArea after = new LocalDataArea(null);
+            after.localVariables.put("initialized", initialized);
+            after.localVariables.put("counter", counter);
+            Assert.assertNull(runStructuredTail(swf, tree, after));
+            Assert.assertTrue(after.stack.isEmpty());
+            Assert.assertEquals(after.localVariables, before.localVariables, result);
+        }
+    }
+
+    /** Execute named breaks independently of the AS1/2 parser's unlabeled-break compiler. */
+    private Long runStructuredTail(SWF swf, List<GraphTargetItem> commands, LocalDataArea local) throws Exception {
+        for (GraphTargetItem command : commands) {
+            if (command instanceof BreakItem) {
+                return ((BreakItem) command).loopId;
+            }
+            Long jump = null;
+            if (command instanceof IfItem) {
+                IfItem condition = (IfItem) command;
+                runTailExpression(swf, condition.expression, local, false);
+                boolean value = com.jpexs.decompiler.flash.ecma.EcmaScript.toBoolean(local.pop());
+                jump = runStructuredTail(swf, value ? condition.onTrue : condition.onFalse, local);
+            } else if (command instanceof UniversalLoopItem) {
+                UniversalLoopItem loop = (UniversalLoopItem) command;
+                jump = runStructuredTail(swf, loop.commands, local);
+                Assert.assertNotNull(jump, "The generated block must always break");
+                if (jump == loop.loop.id) {
+                    jump = null;
+                }
+            } else {
+                runTailExpression(swf, command, local, true);
+            }
+            if (jump != null) {
+                return jump;
+            }
+        }
+        return null;
+    }
+
+    private void runTailExpression(SWF swf, GraphTargetItem expression, LocalDataArea local, boolean discard) throws Exception {
+        List<String> pool = new ArrayList<>();
+        ActionSourceGenerator generator = new ActionSourceGenerator(swf.version, pool, 0, swf.getCharset(), swf.getSwfProfile());
+        SourceGeneratorLocalData localData = new SourceGeneratorLocalData(new HashMap<>(), 0, false, 0);
+        List<GraphSourceItem> generated = discard ? generator.generate(localData, java.util.Collections.singletonList(expression))
+                : expression.toSource(localData, generator);
+        List<Action> code = new ArrayList<>();
+        code.add(new ActionConstantPool(pool, swf.getCharset()));
+        for (GraphSourceItem instruction : generated) {
+            code.add((Action) instruction);
+        }
+        Action.setActionsAddresses(code, 0);
+        int steps = 0;
+        for (int ip = 0; ip < code.size();) {
+            Assert.assertTrue(++steps < 1000, "Expression did not terminate");
+            local.jump = null;
+            Assert.assertTrue(code.get(ip).execute(local), code.get(ip).toString());
+            ip = local.jump == null ? ip + 1 : Action.adr2ip(code, local.jump);
+        }
+    }
+
+    @DataProvider(name = "sharedStackContainers")
+    public Object[][] sharedStackContainers() {
+        String with = "Push \"scope\"\nGetVariable\nWith {\n%s}\n";
+        String tried = "Try \"error\" {\n%s}\nCatch {\n}\n";
+        return new Object[][]{
+            {tried}, {"Try register1 {\n%s}\nCatch {\n}\n"},
+            {"Try {\n%s}\nFinally {\n}\n"}, {with},
+            {String.format(tried, with)}, {String.format(with, tried)}
+        };
+    }
+
+    @Test(dataProvider = "sharedStackContainers")
+    public void testSharedStackContainerKeepsPushesReadAfterItsEnd(String container) throws Exception {
+        String pcode = String.format(container, "Push 0, \"receiver\"\n")
+                + "Push \"enabled\"\nGetVariable\nNot\nIf call\nStop\ncall: GetVariable\nPush \"run\"\nCallMethod\nPop\n";
+        for (int mode : new int[]{0, 1}) {
+            SWF swf = new SWF();
+            List<Action> actions = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+            String result = decompile(swf, new DoActionTag(swf), actions, mode);
+            Assert.assertTrue(result.contains("§§push(0);"), result);
+            Assert.assertTrue(result.contains("§§push(\"receiver\");"), result);
+            Assert.assertTrue(result.contains("eval(§§pop()).run();"), result);
+        }
+    }
+
+    @Test(dataProvider = "sharedStackContainers")
+    public void testSharedStackContainerPromotesPushesOnlyAfterCheckingWholeScope(String container) throws Exception {
+        String result = decompilePcode(String.format(container, "Push \"unused\"\n"));
+        Assert.assertFalse(result.contains("§§push"), result);
+        Assert.assertTrue(result.contains("\"unused\";"), result);
+    }
+
+    @Test
+    public void testFunctionInsideTryStillOwnsItsOperandStack() throws Exception {
+        String result = decompilePcode("Try \"error\" {\nDefineFunction \"inner\", 0 {\nPush \"unused\"\n}\n"
+                + "Push 0, \"receiver\"\n}\nCatch {\n}\nPush \"enabled\"\nGetVariable\nNot\nIf call\nStop\n"
+                + "call: GetVariable\nPush \"run\"\nCallMethod\nPop\n");
+        Assert.assertTrue(result.contains("\"unused\";"), result);
+        Assert.assertFalse(result.contains("§§push(\"unused\")"), result);
+        Assert.assertTrue(result.contains("§§push(\"receiver\");"), result);
+    }
+
+    @Test
+    public void testNestedAnonymousFunctionKeepsTryPushesBeforeOuterPop() throws Exception {
+        String result = decompilePcode("Push \"prepare\"\nDefineFunction2 \"\", 0, 3, false, false, true, false, true, false, false, true, false {\n"
+                + "Push \"receiver\", register1\nDefineLocal\nDefineFunction \"\", 0 {\n"
+                + "Try \"error\" {\nPush \"receiver\"\nGetVariable\nPush undefined\nEquals2\nPushDuplicate\nIf conditionEnd\nPop\n"
+                + "Push \"receiver\"\nGetVariable\nPush \"run\"\nGetMember\nPush \"Function\"\nGetVariable\nInstanceOf\n"
+                + "Push true\nEquals2\nNot\nconditionEnd: Not\nIf ready\n"
+                + "Push undefined\nReturn\nready: Push 0, \"receiver\"\n}\nCatch {\n}\n"
+                + "Push \"enabled\"\nGetVariable\nNot\nIf call\nStop\ncall: GetVariable\nPush \"run\"\nCallMethod\nPop\n}\nStoreRegister 2\nPop\n"
+                + "Push register2, 1, \"consume\"\nCallFunction\nPop\n}\nSetVariable\n");
+        Assert.assertTrue(result.contains("§§push(0);"), result);
+        Assert.assertTrue(result.contains("§§push(\"receiver\");"), result);
+        Assert.assertTrue(result.contains("eval(§§pop()).run();"), result);
+    }
+
     @DataProvider(name = "overlappingFunctionTails")
     public Object[][] overlappingFunctionTails() {
         return new Object[][]{{false}, {true}};
+    }
+
+    @DataProvider(name = "nestedOverlappingFunctions")
+    public Object[][] nestedOverlappingFunctions() {
+        return new Object[][]{{false, 2}, {true, 2}, {false, 3}, {true, 3}};
+    }
+
+    @Test(dataProvider = "nestedOverlappingFunctions")
+    public void testNestedFunctionBodyCanExtendBeyondEnclosingFunction(boolean function2, int depth) throws Exception {
+        SWF swf = new SWF();
+        String definition = function2
+                ? "DefineFunction2 \"level%d\", 0, 1, false, false, false, false, false, false, false, false, false {\n"
+                : "DefineFunction \"level%d\", 0 {\n";
+        StringBuilder pcode = new StringBuilder();
+        for (int i = 0; i < depth; i++) {
+            pcode.append(String.format(definition, i));
+        }
+        pcode.append("Push \"flag\"\nGetVariable\nIf tail\nPush undefined\nReturn\n"
+                + "tail: Push \"nestedTail\"\nTrace\nPush undefined\nReturn\n");
+        for (int i = 0; i < depth; i++) {
+            pcode.append("}\n");
+        }
+        pcode.append("Push \"outside\"\nTrace\nEnd\n");
+        ActionList actions = ASMParser.parse(0, true, pcode.toString(), swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        Action cutoff = actions.stream().filter(a -> a instanceof ActionPush
+                && ((ActionPush) a).values.contains(com.jpexs.decompiler.flash.ecma.Undefined.INSTANCE)).findFirst().get();
+        int level = 0;
+        for (Action action : actions) {
+            if (action instanceof com.jpexs.decompiler.graph.GraphSourceItemContainer && ++level < depth) {
+                com.jpexs.decompiler.graph.GraphSourceItemContainer container = (com.jpexs.decompiler.graph.GraphSourceItemContainer) action;
+                container.setContainerSize(0, cutoff.getAddress() - action.getAddress() - container.getHeaderSize());
+            }
+        }
+        for (int mode : new int[]{0, 1}) {
+            String result = decompile(swf, new DoActionTag(swf), actions, mode);
+            Assert.assertFalse(result.contains("Decompilation error"), result);
+            for (int i = 0; i < depth; i++) {
+                Assert.assertEquals(result.split("function level" + i + "\\(", -1).length - 1, 1, result);
+            }
+            Assert.assertEquals(result.split("trace\\(\"nestedTail\"\\)", -1).length - 1, 1, result);
+            Assert.assertFalse(result.contains("\"outside\""), "The parent must keep its own execution boundary: " + result);
+        }
+        com.jpexs.decompiler.flash.action.ActionGraph graph = new com.jpexs.decompiler.flash.action.ActionGraph(
+                false, new HashMap<>(), "", false, false, actions, new HashMap<>(), new HashMap<>(), new HashMap<>(),
+                swf.version, swf.getCharset(), 0);
+        for (int i = 0; i < depth; i++) {
+            String name = "function level" + i;
+            graph = (com.jpexs.decompiler.flash.action.ActionGraph) graph.getSubGraphs().entrySet().stream()
+                    .filter(entry -> entry.getKey().endsWith(name)).findFirst().get().getValue();
+        }
     }
 
     @Test(dataProvider = "overlappingFunctionTails", timeOut = 10000)
@@ -377,6 +643,31 @@ public class ActionScript2GraphTest {
         Assert.assertTrue(result.contains("function sample()"), result);
         Assert.assertTrue(result.contains("trace(\"prefix\");") && result.contains("trace(\"after\");"), result);
         Assert.assertFalse(result.contains("§§"), result);
+    }
+
+    @DataProvider(name = "sharedFunctionExits")
+    public Object[][] sharedFunctionExits() {
+        return new Object[][]{{false, false}, {false, true}, {true, false}, {true, true}};
+    }
+
+    @Test(dataProvider = "sharedFunctionExits")
+    public void testBackwardJumpIntoAnotherFunctionKeepsSharedExit(boolean function2, boolean conditional) throws Exception {
+        String definition = function2
+                ? "DefineFunction2 \"%s\", 0, 1, false, false, false, false, false, false, false, false, false {\n"
+                : "DefineFunction \"%s\", 0 {\n";
+        String pcode = String.format(definition, "first") + "Jump body\nshared: Stop\n"
+                + (conditional ? "Push \"flag\"\nGetVariable\nIf done\nPush undefined\nReturn\n" : "Jump done\n")
+                + "body: Push \"first\"\nTrace\n}\n"
+                + String.format(definition, "second")
+                + "Push \"enabled\"\nGetVariable\nNot\nIf shared\nPush \"second\"\nTrace\n}\ndone: End\n";
+        SWF swf = new SWF();
+        List<Action> original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        String plain = decompile(swf, new DoActionTag(swf), original, 0);
+        String deobfuscated = decompile(swf, new DoActionTag(swf), original, 1);
+        Assert.assertFalse(plain.contains("§§"), plain);
+        Assert.assertEquals(deobfuscated, plain);
+        Assert.assertTrue(deobfuscated.contains("stop();"), deobfuscated);
+        Assert.assertEquals(deobfuscated.split("function ", -1).length - 1, 2, deobfuscated);
     }
 
     @Test(dataProvider = "overlappingFunctionTails")
@@ -466,6 +757,56 @@ public class ActionScript2GraphTest {
         String result = decompilePcode("Push false\nWaitForFrame 22, 2\nPop\nPush true\n"
                 + "Not\nIf done\nGotoFrame 22\nPlay\ndone:\nPush \"after\"\nTrace\n");
         Assert.assertEquals(result, "ifFrameLoaded(23)\n{\n   gotoAndPlay(23);\n}\ntrace(\"after\");");
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
+    @DataProvider(name = "frameLoadedElseChecks")
+    public Object[][] frameLoadedElseChecks() {
+        return new Object[][]{
+            {"WaitForFrame 21, 2\n", false}, {"WaitForFrame 21, 2\n", true},
+            {"Push 22\nWaitForFrame2 2\n", false}, {"Push 22\nWaitForFrame2 2\n", true}
+        };
+    }
+
+    @Test(dataProvider = "frameLoadedElseChecks")
+    public void testFrameLoadedBooleanBranchWithElse(String wait, boolean deobfuscate) throws Exception {
+        boolean previous = Configuration.autoDeobfuscate.get();
+        Configuration.autoDeobfuscate.set(deobfuscate);
+        try {
+            String result = decompilePcode("Push false\n" + wait + "Pop\nPush true\nNot\nIf unloaded\n"
+                    + "Push 0, \"play\"\nCallFunction\nPop\nJump done\n"
+                    + "unloaded: GotoFrame 0\nPlay\ndone: Push \"after\"\nTrace\n");
+            Assert.assertEquals(result, "var _temp_1 = false;\nifFrameLoaded(22)\n{\n   _temp_1 = true;\n}\n"
+                    + "if(_temp_1)\n{\n   play();\n}\nelse\n{\n   gotoAndPlay(1);\n}\ntrace(\"after\");");
+            Assert.assertEquals(compileAndDecompile(result), result);
+        } finally {
+            Configuration.autoDeobfuscate.set(previous);
+        }
+    }
+
+    @Test
+    public void testFrameLoadedElseFlagsHaveDistinctNames() throws Exception {
+        String pcode = "";
+        for (int i = 0; i < 2; i++) {
+            pcode += "Push false\nWaitForFrame 21, 2\nPop\nPush true\nNot\nIf unloaded" + i + "\n"
+                    + "Push \"loaded\"\nTrace\nJump done" + i + "\n"
+                    + "unloaded" + i + ": Push \"unloaded\"\nTrace\ndone" + i + ":\n";
+        }
+        String result = decompilePcode(pcode);
+        Assert.assertTrue(result.contains("var _temp_1 = false;"), result);
+        Assert.assertTrue(result.contains("var _temp_2 = false;"), result);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
+    @Test
+    public void testFrameLoadedElseFlagDoesNotShadowExistingName() throws Exception {
+        String result = decompilePcode("Push false\nWaitForFrame 21, 2\nPop\nPush true\nNot\nIf unloaded\n"
+                + "Push \"_temp_1\"\nGetVariable\nTrace\nJump done\n"
+                + "unloaded: Stop\ndone:\n");
+        Assert.assertTrue(result.startsWith("var _temp_2 = false;"), result);
+        Assert.assertTrue(result.contains("trace(_temp_1);"), result);
+        Assert.assertFalse(result.contains("§§"), result);
         Assert.assertEquals(compileAndDecompile(result), result);
     }
 
@@ -1119,6 +1460,177 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result), expected);
     }
 
+    private String repeatedAssignmentCondition(boolean and, String target, String value) {
+        return repeatedAssignmentCondition(and, target, value, "");
+    }
+
+    private String repeatedAssignmentCondition(boolean and, String target, String value, String discarded) {
+        String assignment = target + value + "SetVariable\n" + discarded;
+        String comparison = "Push \"scratch\"\nGetVariable\nPush 0\nLess\n";
+        return "Push \"rightCount\", 0\nSetVariable\n" + assignment + comparison + assignment + comparison
+                + (and ? "Not\n" : "") + "If join\nPop\n"
+                + "Push \"rightCount\", \"rightCount\"\nGetVariable\nPush 1\nAdd\nSetVariable\n"
+                + "Push \"scratch\", \"y\"\nGetVariable\nSetVariable\n" + comparison
+                + "join: Not\nIf otherwise\nPush \"result\", 10\nSetVariable\nJump done\n"
+                + "otherwise: Push \"result\", 0\nSetVariable\ndone:\n"
+                + "Push \"result\", \"result\"\nGetVariable\nPush \"rightCount\"\nGetVariable\nAdd\nSetVariable\n";
+    }
+
+    @DataProvider(name = "repeatedAssignmentValues")
+    public Object[][] repeatedAssignmentValues() {
+        List<Object[]> cases = new ArrayList<>();
+        for (boolean and : new boolean[]{false, true}) {
+            for (boolean left : new boolean[]{false, true}) {
+                for (boolean right : new boolean[]{false, true}) {
+                    for (boolean discardResult : new boolean[]{false, true}) {
+                        cases.add(new Object[]{and, left, right, discardResult});
+                    }
+                }
+            }
+        }
+        return cases.toArray(new Object[cases.size()][]);
+    }
+
+    @Test(dataProvider = "repeatedAssignmentValues")
+    public void testRepeatedAssignmentConditionKeepsShortCircuitEvaluation(boolean and, boolean left, boolean right, boolean discardResult) throws Exception {
+        SWF swf = new SWF();
+        swf.version = 4;
+        String pcode = repeatedAssignmentCondition(and, "Push \"scratch\"\n", "Push \"value\"\nGetVariable\n",
+                discardResult ? "Push \"scratch\"\nGetVariable\nPop\n" : "");
+        List<Action> original = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        for (int mode : new int[]{0, 1}) {
+            String result = decompile(swf, new DoActionTag(swf), original, mode);
+            Assert.assertFalse(result.contains("§§"), result);
+            Assert.assertTrue(result.contains(and ? " && " : " || "), result);
+            Assert.assertEquals(result.split("scratch = value", -1).length - 1, 1, result);
+            List<Action> compiled = new ActionScript2Parser(swf, new DoActionTag(swf)).actionsFromString(result, Utf8Helper.charsetName);
+            double expected = ((and ? left && right : left || right) ? 10 : 0) + ((and ? left : !left) ? 1 : 0);
+            Assert.assertEquals(((Number) runComparisonAssignments(original, left ? -1L : 1L, right ? -1L : 1L)).doubleValue(), expected);
+            Assert.assertEquals(((Number) runComparisonAssignments(compiled, left ? -1L : 1L, right ? -1L : 1L)).doubleValue(), expected);
+        }
+    }
+
+    @DataProvider(name = "legacyRepeatedAssignments")
+    public Object[][] legacyRepeatedAssignments() {
+        return new Object[][]{
+            {4, "Push \"scratch\"\n", "Push \"scratch\"\nGetVariable\nPush 1\nAdd\n", "scratch += 1"},
+            {4, "Push \"scratch\"\n", "Push \"SCRATCH\"\nGetVariable\nPush 1\nAdd\n", "scratch = SCRATCH + 1"},
+            {4, "Push \"scratch\"\n", "Push 0, \"read\"\nCallFunction\n", "read()"},
+            {4, "Push \"_x\"\n", "Push \"value\"\nGetVariable\n", "_x = value"},
+            {4, "Push \"name\"\nGetVariable\n", "Push \"value\"\nGetVariable\n", "set(name,value)"},
+            {5, "Push \"scratch\"\n", "Push \"value\"\nGetVariable\n", "scratch = value"}
+        };
+    }
+
+    @Test(dataProvider = "legacyRepeatedAssignments")
+    public void testRepeatedLegacyAssignmentsUseCommaOperand(int version, String target, String value, String retained) throws Exception {
+        String result = decompilePcode(repeatedAssignmentCondition(true, target, value), version);
+        Assert.assertEquals(result.split(Pattern.quote(retained), -1).length - 1, version <= 4 ? 1 : 2, result);
+        if (version <= 4) {
+            Assert.assertFalse(result.contains("§§"), result);
+        }
+    }
+
+    @DataProvider(name = "legacyAssignmentFollowingExpressions")
+    public Object[][] legacyAssignmentFollowingExpressions() {
+        return new Object[][]{{"Push \"other\"\nGetVariable\nPop\n", ",other,"}, {"Push 0, \"read\"\nCallFunction\nPop\n", "read()"}};
+    }
+
+    @Test(dataProvider = "legacyAssignmentFollowingExpressions")
+    public void testRepeatedLegacyAssignmentIncludesFollowingExpressions(String discarded, String expression) throws Exception {
+        String result = decompilePcode(repeatedAssignmentCondition(true, "Push \"scratch\"\n", "Push \"value\"\nGetVariable\n", discarded), 4);
+        Assert.assertEquals(result.split("scratch = value", -1).length - 1, 1, result);
+        Assert.assertEquals(result.split(Pattern.quote(expression), -1).length - 1, 1, result);
+        Assert.assertFalse(result.contains("§§"), result);
+    }
+
+    private String legacyCommaAssignmentCondition(String firstPrefix, String repeatedPrefix) {
+        return legacyCommaAssignmentCondition(firstPrefix, repeatedPrefix, true);
+    }
+
+    private String legacyCommaAssignmentCondition(String firstPrefix, String repeatedPrefix, boolean and) {
+        String assignment = "Push \"a\", \"2\"\nSetVariable\nPush \"a\"\nGetVariable\nPop\n";
+        String comparison = "Push \"a\"\nGetVariable\nPush \"1\"\nEquals\n";
+        return "Push \"a\", \"1\"\nSetVariable\n" + firstPrefix + assignment + comparison + repeatedPrefix + assignment + comparison
+                + (and ? "Not\n" : "") + "If join\nPop\nPush \"a\"\nGetVariable\nPush \"3\"\nEquals\n"
+                + "join: Not\nIf done\nPush \"xx\"\nTrace\ndone:\n";
+    }
+
+    @DataProvider(name = "legacyCommaPrefixes")
+    public Object[][] legacyCommaPrefixes() {
+        Object[][] prefixes = new Object[][]{
+            {"", ""},
+            {"Stop\nPush \"\"\nPop\n", "stop(),"},
+            {"Stop\nPlay\nPush \"first\"\nTrace\n", "stop(),play(),trace(\"first\"),"},
+            {"Push 0, \"prepare\"\nCallFunction\nPop\n", "prepare(),"}
+        };
+        List<Object[]> cases = new ArrayList<>();
+        for (Object[] prefix : prefixes) {
+            for (boolean and : new boolean[]{false, true}) {
+                cases.add(new Object[]{prefix[0], prefix[1], and});
+            }
+        }
+        return cases.toArray(new Object[cases.size()][]);
+    }
+
+    @Test(dataProvider = "legacyCommaPrefixes")
+    public void testRepeatedLegacyCommaAssignmentCondition(String prefix, String sourcePrefix, boolean and) throws Exception {
+        String pcode = legacyCommaAssignmentCondition(prefix, prefix, and);
+        SWF swf = new SWF();
+        swf.version = 4;
+        List<Action> actions = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
+        for (int mode : new int[]{0, 1}) {
+            String result = decompile(swf, new DoActionTag(swf), actions, mode);
+            Assert.assertEquals(result, (mode == 0 || !prefix.isEmpty() ? "a = \"1\";\n" : "")
+                    + "if(((" + sourcePrefix + "a = \"2\",a == \"1\")) " + (and ? "&&" : "||") + " a == \"3\")\n{\n   trace(\"xx\");\n}");
+            Assert.assertFalse(compileAndDecompile(result).contains("§§"), result);
+        }
+    }
+
+    @DataProvider(name = "nonMatchingLegacyCommaPrefixes")
+    public Object[][] nonMatchingLegacyCommaPrefixes() {
+        return new Object[][]{
+            {"Stop\n", "Play\n"},
+            {"Stop\nPlay\n", "Stop\n"},
+            {"Push \"first\"\nTrace\n", "Push \"second\"\nTrace\n"},
+            {"Push \"guard\"\nGetVariable\nNot\nIf firstSkip\nPush \"inside\"\nTrace\nfirstSkip:\n",
+                "Push \"guard\"\nGetVariable\nNot\nIf secondSkip\nPush \"inside\"\nTrace\nsecondSkip:\n"}
+        };
+    }
+
+    @Test(dataProvider = "nonMatchingLegacyCommaPrefixes")
+    public void testLegacyCommaPrefixesMustMatchWithoutBlocks(String first, String repeated) throws Exception {
+        String result = decompilePcode(legacyCommaAssignmentCondition(first, repeated), 4);
+        Assert.assertEquals(result.split("a = \"2\"", -1).length - 1, 2, result);
+        Assert.assertFalse(result.contains(" && "), result);
+    }
+
+    private String legacyDistanceCondition(String prefix, String property, String origin, String limit) {
+        return "Push \"/:scratch\", \"clip\"\nGetVariable\nPush \"" + property + "\"\nGetProperty\n"
+                + "Push \"" + origin + "\"\nSubtract\nSetVariable\n"
+                + "Push \"/:scratch\"\nGetVariable\nPush \"0\"\nLess\nIf " + prefix + "Negative\n"
+                + "Push \"/:scratch\"\nGetVariable\nJump " + prefix + "Absolute\n"
+                + prefix + "Negative: Push \"0\", \"/:scratch\"\nGetVariable\nSubtract\n"
+                + prefix + "Absolute: Push \"" + limit + "\"\nLess\n";
+    }
+
+    @Test
+    public void testRepeatedLegacyDistanceConditionUsesCommaOperands() throws Exception {
+        String pcode = "Push \"before\"\nTrace\n"
+                + legacyDistanceCondition("first", "0", "100", "10")
+                + legacyDistanceCondition("repeat", "0", "100", "10")
+                + "Not\nIf join\nPop\n" + legacyDistanceCondition("right", "1", "200", "30")
+                + "join: Not\nIf no\nPush \"result\", \"1\"\nSetVariable\nJump done\n"
+                + "no: Push \"result\", \"0\"\nSetVariable\ndone:\n";
+        String result = decompilePcode(pcode, 4);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertTrue(result.startsWith("trace(\"before\");\nif("), result);
+        Assert.assertTrue(result.contains(" && ((set(\"/:scratch\",getProperty(clip, _Y) - \"200\"),"), result);
+        Assert.assertEquals(result.split("getProperty\\(clip, _X\\)", -1).length - 1, 1, result);
+        Assert.assertEquals(result.split("getProperty\\(clip, _Y\\)", -1).length - 1, 1, result);
+        Assert.assertFalse(compileAndDecompile(result).contains("§§"), result);
+    }
+
     @Test
     public void testRepeatedCallsKeepBothEvaluations() throws Exception {
         String call = "Push 0, \"check\"\nCallFunction\n";
@@ -1289,6 +1801,41 @@ public class ActionScript2GraphTest {
     @DataProvider(name = "guardedVoidExitLoops")
     public Object[][] guardedVoidExitLoops() {
         return new Object[][]{{true}, {false}};
+    }
+
+    @DataProvider(name = "enumerationCompletionModes")
+    public Object[][] enumerationCompletionModes() {
+        return new Object[][]{{false, false}, {false, true}, {true, false}, {true, true}};
+    }
+
+    @Test(dataProvider = "enumerationCompletionModes")
+    public void testForInWithSharedTerminatingTail(boolean deobfuscate, boolean splitCondition) throws Exception {
+        String pcode = "DefineFunction \"check\", 0 {\n"
+                + "Push \"obj\"\nGetVariable\nEnumerate2\n"
+                + "loop: StoreRegister 0\nPush null\n"
+                + (splitCondition ? "Jump comparison\ncondition: If done\nJump body\ncomparison: Equals2\nJump condition\n"
+                        : "Equals2\nIf done\n")
+                + "body: Push \"key\", register0\nSetVariable\n"
+                + "Push \"route\"\nGetVariable\nNot\nIf other\n"
+                + "Push \"skip\"\nGetVariable\nIf loop\n"
+                + "Push \"first\"\nTrace\nJump cleanup\n"
+                + "other: Push \"skip\"\nGetVariable\nIf loop\n"
+                + "Push \"second\"\nTrace\n"
+                + "cleanup: Push \"cleanup\"\nTrace\n"
+                + "drain: Push null\nEquals2\nNot\nIf drain\ndone:\n}\n";
+        boolean oldDeobfuscate = Configuration.autoDeobfuscate.get();
+        String result;
+        Configuration.autoDeobfuscate.set(deobfuscate);
+        try {
+            result = decompilePcode(pcode);
+        } finally {
+            Configuration.autoDeobfuscate.set(oldDeobfuscate);
+        }
+        Assert.assertTrue(result.contains("for(key in obj)"), result);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertEquals(result.split("trace\\(\"cleanup\"\\)", -1).length - 1, 1, result);
+        Assert.assertTrue(Pattern.compile("trace\\(\"cleanup\"\\);\\s+break;").matcher(result).find(), result);
+        Assert.assertEquals(compileAndDecompile(result), result);
     }
 
     @Test(dataProvider = "guardedVoidExitLoops")

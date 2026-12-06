@@ -586,7 +586,7 @@ public class Graph {
      */
     protected void getReachableParts(BaseLocalData localData, GraphPart part, LinkedHashSet<GraphPart> ret, List<Loop> loops, List<ThrowState> throwStates) {
         // use LinkedHashSet to preserve order
-        getReachableParts(localData, part, ret, loops, throwStates, true);
+        getReachableParts(localData, part, ret, loops, throwStates, Collections.emptySet());
     }
 
     /**
@@ -597,10 +597,10 @@ public class Graph {
      * @param ret Result
      * @param loops Loops
      * @param throwStates Throw states
-     * @param first First call
+     * @param stopParts Parts whose successors must not be traversed
      */
-    private void getReachableParts(BaseLocalData localData, GraphPart part, LinkedHashSet<GraphPart> ret, List<Loop> loops, List<ThrowState> throwStates, boolean first) {
-        // todo: honfika: why call with first = true parameter always?
+    private void getReachableParts(BaseLocalData localData, GraphPart part, LinkedHashSet<GraphPart> ret, List<Loop> loops, List<ThrowState> throwStates, Set<GraphPart> stopParts) {
+        GraphPart startPart = part;
         Stack<GraphPartQueue> stack = new Stack<>();
         GraphPartQueue queue = new GraphPartQueue();
         queue.add(part);
@@ -626,6 +626,9 @@ public class Graph {
                 continue;
             }
 
+            if (part != startPart && stopParts.contains(part)) {
+                continue;
+            }
             for (Loop l : loops) {
                 l.reachableMark = 0;
             }
@@ -812,6 +815,10 @@ public class Graph {
      * @throws InterruptedException On interrupt
      */
     public GraphPart getMostCommonPart(BaseLocalData localData, List<GraphPart> parts, List<Loop> loops, List<ThrowState> throwStates, List<GraphPart> stopPart) throws InterruptedException {
+        return getMostCommonPart(localData, parts, loops, throwStates, stopPart, Collections.emptySet());
+    }
+
+    private GraphPart getMostCommonPart(BaseLocalData localData, List<GraphPart> parts, List<Loop> loops, List<ThrowState> throwStates, List<GraphPart> stopPart, Set<GraphPart> caseEntries) throws InterruptedException {
         if (parts.isEmpty()) {
             return null;
         }
@@ -831,9 +838,20 @@ public class Graph {
         // Retaining a full set per source costs quadratic memory for switches
         // whose cases share a large continuation.
         Map<GraphPart, PartCommon> reachCounts = new LinkedHashMap<>();
+        // Keep transitive counts for ranking shared case entries, but do not
+        // treat a path through another case as an independent entry to its body.
+        Map<GraphPart, Integer> independentReachCounts = new HashMap<>();
         for (GraphPart p : parts) {
             LinkedHashSet<GraphPart> r1 = new LinkedHashSet<>();
             getReachableParts(localData, p, r1, loops, throwStates);
+            if (!caseEntries.isEmpty()) {
+                LinkedHashSet<GraphPart> independent = new LinkedHashSet<>();
+                getReachableParts(localData, p, independent, loops, throwStates, caseEntries);
+                independent.add(p);
+                for (GraphPart reached : independent) {
+                    independentReachCounts.merge(reached, 1, Integer::sum);
+                }
+            }
             reachCounts.computeIfAbsent(p, key -> new PartCommon(key, 0)).level++;
             for (GraphPart reached : r1) {
                 if (!Objects.equals(reached, p)) {
@@ -869,6 +887,10 @@ public class Graph {
         for (PartCommon candidate : reachCounts.values()) {
             GraphPart r = candidate.part;
             if (loopContinues.contains(r)) {
+                continue;
+            }
+            if (!caseEntries.isEmpty() && !caseEntries.contains(r)
+                    && independentReachCounts.getOrDefault(r, 0) < 2) {
                 continue;
             }
             int commonLevel = candidate.level;
@@ -1155,7 +1177,7 @@ public class Graph {
             }
             System.err.println("/parts");
         }
-        TranslateStack stack = new TranslateStack(path);
+        TranslateStack stack = createTranslateStack(path);
         List<ThrowState> throwStates = getThrowStates(localData, allParts);
         beforeGetLoops(localData, path, allParts, throwStates);
         List<Loop> loops = new ArrayList<>();
@@ -1271,6 +1293,9 @@ public class Graph {
                 continue;
             }
             IfItem branch = (IfItem) item;
+            if (structureNestedConditionalTail(commands, i, root, branch, loops)) {
+                continue;
+            }
             for (int side = 0; side < 2; side++) {
                 List<GraphTargetItem> target = side == 0 ? branch.onTrue : branch.onFalse;
                 List<GraphTargetItem> other = side == 0 ? branch.onFalse : branch.onTrue;
@@ -1278,12 +1303,13 @@ public class Graph {
                     continue;
                 }
                 IfItem gate = (IfItem) other.get(0);
-                boolean jumpOnTrue = gate.onFalse.isEmpty() && gate.onTrue.size() == 1;
-                boolean jumpOnFalse = gate.onTrue.isEmpty() && gate.onFalse.size() == 1;
+                boolean jumpOnTrue = gate.onFalse.isEmpty() && !gate.onTrue.isEmpty();
+                boolean jumpOnFalse = gate.onTrue.isEmpty() && !gate.onFalse.isEmpty();
                 if (!jumpOnTrue && !jumpOnFalse) {
                     continue;
                 }
-                GraphTargetItem last = (jumpOnTrue ? gate.onTrue : gate.onFalse).get(0);
+                List<GraphTargetItem> jumpingBranch = jumpOnTrue ? gate.onTrue : gate.onFalse;
+                GraphTargetItem last = jumpingBranch.get(jumpingBranch.size() - 1);
                 if (!(last instanceof GotoItem) || ((GotoItem) last).targetCommands != null) {
                     continue;
                 }
@@ -1305,12 +1331,20 @@ public class Graph {
                     for (int k = target.size() - 1; k >= j; k--) {
                         target.remove(k);
                     }
-                    if (jumpOnTrue) {
-                        gate.expression = new NotItem(dialect, null, gate.getLineStartItem(), gate.expression);
+                    jumpingBranch.remove(jumpingBranch.size() - 1);
+                    BreakItem skip = new BreakItem(dialect, jump.getSrc(), jump.getLineStartItem(), loop.id);
+                    if (jumpingBranch.isEmpty()) {
+                        if (jumpOnTrue) {
+                            gate.expression = new NotItem(dialect, null, gate.getLineStartItem(), gate.expression);
+                        }
+                        gate.onTrue = new ArrayList<>();
+                        gate.onFalse = new ArrayList<>();
+                        gate.onTrue.add(skip);
+                    } else {
+                        // Preserve the statements before the jump on their
+                        // original side, and skip the shared suffix otherwise.
+                        (jumpOnTrue ? gate.onFalse : gate.onTrue).add(skip);
                     }
-                    gate.onTrue = new ArrayList<>();
-                    gate.onFalse = new ArrayList<>();
-                    gate.onTrue.add(new BreakItem(dialect, jump.getSrc(), jump.getLineStartItem(), loop.id));
                     List<GraphTargetItem> body = new ArrayList<>();
                     body.add(branch);
                     body.addAll(suffix);
@@ -1319,6 +1353,138 @@ public class Graph {
                     }
                     commands.set(i, new UniversalLoopItem(dialect, item.getSrc(), item.getLineStartItem(), loop, body));
                     break;
+                }
+            }
+        }
+    }
+
+    /** Moves a nested conditional join out of its branch without copying its tail. */
+    private boolean structureNestedConditionalTail(List<GraphTargetItem> commands, int index,
+            List<GraphTargetItem> root, IfItem branch, List<Loop> loops) {
+        for (int side = 0; side < 2; side++) {
+            List<GraphTargetItem> target = side == 0 ? branch.onTrue : branch.onFalse;
+            List<GraphTargetItem> other = side == 0 ? branch.onFalse : branch.onTrue;
+            if (other.size() == 1 && other.get(0) instanceof IfItem) {
+                IfItem gate = (IfItem) other.get(0);
+                if (gate.onTrue.isEmpty() || gate.onFalse.isEmpty()) {
+                    continue; // Keep the simpler one-loop form when applicable.
+                }
+            }
+            for (int j = 0; j + 1 < target.size(); j++) {
+                if (!(target.get(j) instanceof LabelItem)) {
+                    continue;
+                }
+                LabelItem label = (LabelItem) target.get(j);
+                List<GraphTargetItem> prefix = new ArrayList<>(target.subList(0, j));
+                prefix.addAll(other);
+                Set<GotoItem> jumps = new HashSet<>();
+                if (!canStructureNestedTail(root, label, prefix, jumps)) {
+                    continue;
+                }
+                Loop skip = new Loop(loops.size(), null, null);
+                skip.phase = 2;
+                loops.add(skip);
+                Loop join = new Loop(loops.size(), null, null);
+                join.phase = 2;
+                loops.add(join);
+                List<GraphTargetItem> suffix = new ArrayList<>(target.subList(j + 1, target.size()));
+                for (int k = target.size() - 1; k >= j; k--) {
+                    target.remove(k);
+                }
+                replaceTailJumps(branch.onTrue, jumps, join.id);
+                replaceTailJumps(branch.onFalse, jumps, join.id);
+                if (other.isEmpty() || !isUnconditionalTransfer(other.get(other.size() - 1))) {
+                    other.add(new BreakItem(dialect, null, null, skip.id));
+                }
+                List<GraphTargetItem> prefixCommands = new ArrayList<>();
+                prefixCommands.add(branch);
+                prefixCommands.add(new BreakItem(dialect, null, null, join.id));
+                List<GraphTargetItem> body = new ArrayList<>();
+                body.add(new UniversalLoopItem(dialect, branch.getSrc(), branch.getLineStartItem(), join, prefixCommands));
+                body.addAll(suffix);
+                if (!isUnconditionalTransfer(body.get(body.size() - 1))) {
+                    body.add(new BreakItem(dialect, null, null, skip.id));
+                }
+                commands.set(index, new UniversalLoopItem(dialect, branch.getSrc(), branch.getLineStartItem(), skip, body));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean canStructureNestedTail(List<GraphTargetItem> root, LabelItem label,
+            List<GraphTargetItem> prefix, Set<GotoItem> jumps) {
+        if (label.labelName == null) {
+            return false;
+        }
+        Deque<GraphTargetItem> pending = new ArrayDeque<>(prefix);
+        Set<Long> innerLoops = new HashSet<>();
+        Set<GraphTargetItem> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (!pending.isEmpty()) {
+            GraphTargetItem item = pending.removeFirst();
+            if (!visited.add(item)) {
+                return false;
+            }
+            if (item instanceof GotoItem) {
+                GotoItem jump = (GotoItem) item;
+                if (jump.targetCommands != null) {
+                    return false;
+                }
+                if (Objects.equals(jump.labelName, label.labelName)) {
+                    jumps.add(jump);
+                }
+            } else if (item instanceof LabelItem || item instanceof ContinueItem || item instanceof ExitItem
+                    || item instanceof BreakItem && !innerLoops.contains(((BreakItem) item).loopId)) {
+                return false;
+            } else if (item instanceof Block) {
+                if (item instanceof UniversalLoopItem) {
+                    innerLoops.add(((UniversalLoopItem) item).loop.id);
+                } else if (!(item instanceof IfItem)) {
+                    return false;
+                }
+                for (List<GraphTargetItem> sub : ((Block) item).getSubs()) {
+                    pending.addAll(sub);
+                }
+            }
+        }
+        if (jumps.isEmpty()) {
+            return false;
+        }
+        pending.addAll(root);
+        visited.clear();
+        int definitions = 0;
+        while (!pending.isEmpty()) {
+            GraphTargetItem item = pending.removeFirst();
+            if (!visited.add(item)) {
+                if (item instanceof Block || item == label || jumps.contains(item)) {
+                    return false;
+                }
+                continue;
+            }
+            if (item instanceof LabelItem && Objects.equals(((LabelItem) item).labelName, label.labelName)) {
+                definitions++;
+            }
+            if (item instanceof GotoItem && Objects.equals(((GotoItem) item).labelName, label.labelName)
+                    && !jumps.contains(item)) {
+                return false;
+            }
+            if (item instanceof Block) {
+                for (List<GraphTargetItem> sub : ((Block) item).getSubs()) {
+                    pending.addAll(sub);
+                }
+            }
+        }
+        return definitions == 1;
+    }
+
+    private void replaceTailJumps(List<GraphTargetItem> commands, Set<GotoItem> jumps, long loopId) {
+        for (int i = 0; i < commands.size(); i++) {
+            GraphTargetItem item = commands.get(i);
+            if (jumps.contains(item)) {
+                commands.set(i, new BreakItem(dialect, item.getSrc(), item.getLineStartItem(), loopId));
+            } else if (item instanceof Block) {
+                for (List<GraphTargetItem> sub : ((Block) item).getSubs()) {
+                    replaceTailJumps(sub, jumps, loopId);
                 }
             }
         }
@@ -1672,7 +1838,7 @@ public class Graph {
      * @param list Commands to process
      */
     protected final void promoteUnpoppedPushItemsToCommands(List<GraphTargetItem> list) {
-        if (containsPopItems(list)) {
+        if (hasSharedOperandStack() || containsPopItems(list)) {
             return;
         }
         GraphTargetVisitorInterface visitor = new AbstractGraphTargetVisitor() {
@@ -1691,6 +1857,17 @@ public class Graph {
             visitor.visit(ti);
             ti.visitRecursively(visitor);
         }
+    }
+
+    /** Whether the enclosing graph may consume values left by this graph. */
+    protected boolean hasSharedOperandStack() {
+        return false;
+    }
+
+    private TranslateStack createTranslateStack(String path) {
+        TranslateStack stack = new TranslateStack(path);
+        stack.preserveStackOnScriptEnd = hasSharedOperandStack();
+        return stack;
     }
 
     private void handleSetTemporaryDeclarations(List<GraphTargetItem> items) {
@@ -2878,9 +3055,8 @@ public class Graph {
      * @throws InterruptedException On interrupt
      */
     protected void finalProcess(GraphTargetItem parent, List<GraphTargetItem> list, int level, FinalProcessLocalData localData, String path) throws InterruptedException {
-
-        //For detection based on debug line information
-        boolean[] toDelete = new boolean[list.size()];
+        // Flatten constant branches before recording positions for loop headers.
+        // Expanding a branch changes the size and indices of this command list.
         for (int i = 0; i < list.size(); i++) {
             if (CancellableWorker.isInterrupted()) {
                 throw new InterruptedException();
@@ -2897,9 +3073,17 @@ public class Graph {
                     list.remove(i);
                     list.addAll(i, ifi.onTrue);
                     i--;
-                    continue;
                 }
             }
+        }
+
+        //For detection based on debug line information
+        boolean[] toDelete = new boolean[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            GraphTargetItem itemI = list.get(i);
 
             if (itemI instanceof ForItem) {
                 ForItem fori = (ForItem) itemI;
@@ -4304,6 +4488,27 @@ public class Graph {
         return false;
     }
 
+    /** A break may reach the destination of an empty jump exit directly. */
+    private boolean isLoopBreakTarget(GraphPart boundary, GraphPart part) {
+        if (boundary == part) {
+            return true;
+        }
+        if (boundary == null || boundary.start != boundary.end || boundary.start < 0
+                || boundary.start >= code.size() || !code.get(boundary.start).isJump()) {
+            return false;
+        }
+        Set<GraphPart> visited = new HashSet<>();
+        while (boundary != null && visited.add(boundary) && boundary.start == boundary.end
+                && boundary.start >= 0 && boundary.start < code.size()
+                && code.get(boundary.start).isJump() && boundary.nextParts.size() == 1) {
+            boundary = boundary.nextParts.get(0);
+            if (boundary == part) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Checks whether part can be continue of a loop. Defaults to true. Override
      * this method to provide custom behavior.
@@ -4442,6 +4647,18 @@ public class Graph {
             rightSide = new CommaExpressionItem(dialect, null, rightSide.getLineStartItem(), rightCommands);
         }
         return rightSide;
+    }
+
+    /**
+     * Restores a dialect-specific cached operand for short-circuit matching.
+     *
+     * @param condition Branch condition
+     * @param output Commands preceding the branch, which may be moved to the stack
+     * @param stack Operand stack
+     * @return Condition referring to the restored operand, or the original condition
+     */
+    protected GraphTargetItem prepareShortCircuitCondition(GraphTargetItem condition, List<GraphTargetItem> output, TranslateStack stack) {
+        return condition;
     }
 
     /**
@@ -4594,7 +4811,7 @@ public class Graph {
                     }
                     continue;
                 }
-                if (el.loopBreak == part) {
+                if (isLoopBreakTarget(el.loopBreak, part)) {
                     if (currentLoop != null) {
                         currentLoop.phase = 0;
                     }
@@ -4767,7 +4984,7 @@ public class Graph {
                         throwStatesBackup.add(ts.state);
                     }
                     Object localDataBackup = backupWalkedLocalData(localData);
-                    precontinueCommands = printGraph(hasEmptyStackPops, foundGotos, partCodes, partCodePos, subVisited, localData, new TranslateStack(path), allParts, null, backup, stopPart2, stopPartKind2, loops, throwStates, null, staticOperation, path, recursionLevel + 1);
+                    precontinueCommands = printGraph(hasEmptyStackPops, foundGotos, partCodes, partCodePos, subVisited, localData, createTranslateStack(path), allParts, null, backup, stopPart2, stopPartKind2, loops, throwStates, null, staticOperation, path, recursionLevel + 1);
                     currentLoop.loopPreContinue = backup;
                     checkContinueAtTheEnd(precontinueCommands, currentLoop);
 
@@ -5251,7 +5468,7 @@ public class Graph {
                                                     loopTypeFound = true;
                                                     doWhileCandidate = false;
                                                     precontinueCommands = new GraphPartMarkedArrayList<>();
-                                                    sPreLoop = new TranslateStack(path);
+                                                    sPreLoop = createTranslateStack(path);
                                                     currentLoop = el;
                                                     ret = currentRet;
                                                     currentRet = commands;
@@ -5380,13 +5597,17 @@ public class Graph {
                             }
                             int last = filteredOnTrue.size() - 1;
                             GraphTargetItem shortCircuitRightSide = getShortCircuitRightSide(filteredOnTrue);
+                            GraphTargetItem shortCircuitCondition = expr;
+                            if (shortCircuitRightSide != null) {
+                                shortCircuitCondition = prepareShortCircuitCondition(expr, currentRet, stack);
+                            }
                             if (!stack.isEmpty() && last >= 0 && filteredOnTrue.get(0) instanceof PopItem
                                     && (last == 0 || shortCircuitRightSide != null)) {
                                 if (last > 0) {
                                     GraphTargetItem rightSide = shortCircuitRightSide;
                                     GraphTargetItem originalPrevExpr = stack.pop();
                                     GraphTargetItem prevExpr = originalPrevExpr;
-                                    GraphTargetItem leftSide = expr.getNotCoercedNoDup();
+                                    GraphTargetItem leftSide = shortCircuitCondition.getNotCoercedNoDup();
                                     GraphTargetItem invertedLeftSide = leftSide;
                                     if (invertedLeftSide instanceof NotItem) {
                                         invertedLeftSide = ((NotItem) invertedLeftSide).value;
@@ -6248,6 +6469,47 @@ public class Graph {
         return null;
     }
 
+    private boolean haveIndependentSwitchCases(BaseLocalData localData, List<GraphPart> cases,
+            GraphPart sharedTail, List<ThrowState> throwStates) throws InterruptedException {
+        if (!throwStates.isEmpty()) {
+            return false;
+        }
+        Set<GraphPart> entries = new HashSet<>(cases);
+        if (entries.contains(sharedTail) && cases.stream().noneMatch(entry -> entry == sharedTail)) {
+            return false;
+        }
+        Set<GraphPart> visited = new HashSet<>(entries);
+        Deque<GraphPart> pending = new ArrayDeque<>(entries);
+        entries.remove(sharedTail);
+        while (!pending.isEmpty()) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            GraphPart part = pending.pop();
+            if (checkPart(null, localData, null, part, null) != part) {
+                return false;
+            }
+            for (GraphPart next : part.nextParts) {
+                if (entries.contains(next)) {
+                    return false;
+                }
+                if (visited.add(next)) {
+                    pending.push(next);
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean switchCaseLeadsTo(BaseLocalData localData, GraphPart from, GraphPart to,
+            GraphPart sharedTail, Set<GraphPart> casesReachingTail, List<Loop> loops,
+            List<ThrowState> throwStates) throws InterruptedException {
+        if (casesReachingTail != null) {
+            return to == sharedTail && casesReachingTail.contains(from);
+        }
+        return from.leadsTo(localData, this, code, to, loops, throwStates, false);
+    }
+
     /**
      * Handles switch statement.
      *
@@ -6371,8 +6633,12 @@ public class Graph {
         }
 
         //gotoTargets
+        // A fallthrough must not make the next case's internal branches look
+        // like tails shared by independent cases. A case entry itself can
+        // still be a shared tail, including an implicit default after a switch.
+        Set<GraphPart> caseEntries = new HashSet<>(caseBodyParts);
         GraphPart breakPart = independentCaseTail != null ? independentCaseTail
-                : terminalCases ? null : getMostCommonPart(localData, caseBodyParts, loops, throwStates, stopPart);
+                : terminalCases ? null : getMostCommonPart(localData, caseBodyParts, loops, throwStates, stopPart, caseEntries);
         if (breakPart != null && isPartReturnOnly(breakPart)) {
             // A case which returns directly must not pull the shared tail of
             // the other cases into the first case body.
@@ -6380,7 +6646,7 @@ public class Graph {
             int caseCount = continuingCases.size();
             continuingCases.removeIf(this::isPartReturnOnly);
             if (continuingCases.size() > 1 && continuingCases.size() < caseCount) {
-                GraphPart sharedTail = getMostCommonPart(localData, continuingCases, loops, throwStates, stopPart);
+                GraphPart sharedTail = getMostCommonPart(localData, continuingCases, loops, throwStates, stopPart, caseEntries);
                 if (sharedTail != null) {
                     breakPart = sharedTail;
                 }
@@ -6397,15 +6663,33 @@ public class Graph {
         loops.add(currentLoop);
         List<Integer> valuesMapping = new ArrayList<>();
         List<GraphPart> caseBodies = new ArrayList<>(new LinkedHashSet<>(caseBodyParts));
+        // Prove the absence of fallthroughs once instead of searching every
+        // pair of case bodies. A shared tail can itself have a case label;
+        // retain its reachability and use the same ordering rules below.
+        Set<GraphPart> casesReachingTail = null;
+        if (!independentCases && caseBodies.size() > 1
+                && haveIndependentSwitchCases(localData, caseBodies, breakPart, throwStates)) {
+            casesReachingTail = new HashSet<>();
+            if (caseBodies.contains(breakPart)) {
+                for (GraphPart entry : caseBodies) {
+                    if (entry != breakPart && entry.leadsTo(localData, this, code, breakPart, loops, throwStates, false)) {
+                        casesReachingTail.add(entry);
+                    }
+                }
+            }
+        }
 
         //Sort bodies by leadsto to proper handle clauses without a break statement
         loopi:
         for (int i = 0; !independentCases && i < caseBodies.size(); i++) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
             GraphPart b = caseBodies.get(i);
             for (int j = i + 1; j < caseBodies.size(); j++) {
                 GraphPart b2 = caseBodies.get(j);
-                if (b2.leadsTo(localData, this, code, b, loops, throwStates, false)) {
-                    if (b.leadsTo(localData, this, code, b2, loops, throwStates, false)) { //unstructured code
+                if (switchCaseLeadsTo(localData, b2, b, breakPart, casesReachingTail, loops, throwStates)) {
+                    if (switchCaseLeadsTo(localData, b, b2, breakPart, casesReachingTail, loops, throwStates)) { //unstructured code
                         continue;
                     }
                     caseBodies.remove(j);
@@ -6413,7 +6697,7 @@ public class Graph {
                     i--;
                     continue loopi;
                 } else if (j > i + 1) {
-                    if (b.leadsTo(localData, this, code, b2, loops, throwStates, false)) {
+                    if (switchCaseLeadsTo(localData, b, b2, breakPart, casesReachingTail, loops, throwStates)) {
                         caseBodies.remove(j);
                         caseBodies.add(i + 1, b2);
                         continue loopi;
@@ -6435,7 +6719,7 @@ public class Graph {
             List<GraphTargetItem> currentCaseCommands = new ArrayList<>();
             boolean willHaveBreak = false;
             if (i < caseBodies.size() - 1) {
-                if (independentCases || !caseBodies.get(i).leadsTo(localData, this, code, caseBodies.get(i + 1), loops, throwStates, false)) {
+                if (independentCases || !switchCaseLeadsTo(localData, caseBodies.get(i), caseBodies.get(i + 1), breakPart, casesReachingTail, loops, throwStates)) {
                     willHaveBreak = true;
                 }
             }

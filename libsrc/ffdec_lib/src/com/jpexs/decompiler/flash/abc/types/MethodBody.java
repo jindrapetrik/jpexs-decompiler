@@ -26,6 +26,7 @@ import com.jpexs.decompiler.flash.abc.avm2.UnknownInstructionCodeException;
 import com.jpexs.decompiler.flash.abc.avm2.deobfuscation.AVM2DeobfuscatorPushFalseIfFalse;
 import com.jpexs.decompiler.flash.abc.avm2.deobfuscation.DeobfuscationLevel;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instruction;
+import com.jpexs.decompiler.flash.abc.avm2.instructions.DeobfuscateInvalidIns;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.construction.NewCatchIns;
 import com.jpexs.decompiler.flash.abc.avm2.parser.script.AbcIndexing;
 import com.jpexs.decompiler.flash.abc.types.traits.Trait;
@@ -666,6 +667,7 @@ public final class MethodBody implements Cloneable {
         MethodBody body = clone();
         AVM2Code code = body.getCode();
         code.markVirtualAddresses();
+        body.markInvalidMultinameOperands(abc.constants);
         body.removeInvalidExceptionHandlers(path);
         code.fixJumps(path, body);
 
@@ -681,6 +683,7 @@ public final class MethodBody implements Cloneable {
                 body = clone();
                 code = body.getCode();
                 code.markVirtualAddresses();
+                body.markInvalidMultinameOperands(abc.constants);
                 body.removeInvalidExceptionHandlers(path);
                 code.fixJumps(path, body);
                 return body;
@@ -694,6 +697,30 @@ public final class MethodBody implements Cloneable {
 
         lastConvertedBody = body;
         return body;
+    }
+
+    /**
+     * Keep the valid prefix of a malformed method. An invalid property operand
+     * cannot be translated safely; its execution path ends at a diagnostic.
+     * This modifies only the conversion copy, never the saved bytecode.
+     */
+    private void markInvalidMultinameOperands(AVM2ConstantPool constants) {
+        int count = constants.getMultinameCount();
+        for (AVM2Instruction instruction : getCode().code) {
+            for (int i = 0; i < instruction.definition.operands.length; i++) {
+                if (instruction.definition.operands[i] != AVM2Code.DAT_MULTINAME_INDEX) {
+                    continue;
+                }
+                int index = instruction.operands[i];
+                if (index >= 0 && index < count) {
+                    continue;
+                }
+                String reason = "Invalid multiname index " + index + " (pool size " + count + ") in "
+                        + instruction.definition.instructionName + " at ofs" + Helper.formatAddress(instruction.getAddress());
+                instruction.definition = new DeobfuscateInvalidIns(instruction.definition, reason);
+                break;
+            }
+        }
     }
 
     /**

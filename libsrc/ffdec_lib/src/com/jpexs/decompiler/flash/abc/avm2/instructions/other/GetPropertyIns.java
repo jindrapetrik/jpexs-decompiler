@@ -30,6 +30,7 @@ import com.jpexs.decompiler.flash.abc.avm2.model.FullMultinameAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.GetLexAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.GetPropertyAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.LocalRegAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.NullAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.SetLocalAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.parser.script.AbcIndexing;
 import com.jpexs.decompiler.flash.abc.types.MethodBody;
@@ -250,7 +251,10 @@ public class GetPropertyIns extends InstructionDefinition {
                         if (localData.abc.constants.getMultiname(multiname.multinameIndex).needsName()) {
                             callType.setVal(TypeItem.UNBOUNDED);
                             /*?*/
-                            type.setVal(ati.params.get(0));
+                            // A null type argument represents the wildcard in Vector.<*>.
+                            // Its elements have type *, not the internal null marker.
+                            GraphTargetItem elementType = ati.params.get(0);
+                            type.setVal(elementType instanceof NullAVM2Item ? TypeItem.UNBOUNDED : elementType);
                             return;
                         } else {
                             receiverType = ati.object;
