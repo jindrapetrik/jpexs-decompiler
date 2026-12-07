@@ -102,6 +102,25 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
         return writer.toString().trim().replace("\r\n", "\n");
     }
 
+    @DataProvider(name = "floatLoopComparisons")
+    public Object[][] floatLoopComparisons() {
+        return new Object[][]{{"0f", "0f", "Equals2"}, {"0f", "0", "Equals2"},
+            {"0f", "0.0", "StrictEquals"}, {"0", "0f", "StrictEquals"}};
+    }
+
+    @Test(dataProvider = "floatLoopComparisons")
+    public void testFloatZeroComparisonKeepsRuntimeLoop(String initial, String compared, String operation) throws Exception {
+        String result = decompilePCode("Push \"flag\", " + initial + "\nSetVariable\n"
+                + "loop: Push \"flag\"\nGetVariable\nPush " + compared + "\n" + operation + "\nNot\nIf done\n"
+                + "Push \"body\"\nTrace\nPush \"flag\", 0, \"readFlag\"\nCallFunction\nSetVariable\nJump loop\n"
+                + "done: Push \"after\"\nTrace\nEnd\n");
+        Assert.assertTrue(result.contains("while(flag " + (operation.equals("Equals2") ? "==" : "===") + " 0)"), result);
+        Assert.assertEquals(result.split("trace\\(\"body\"\\)", -1).length - 1, 1, result);
+        Assert.assertTrue(result.contains("flag = readFlag();"), result);
+        Assert.assertEquals(result.split("trace\\(\"after\"\\)", -1).length - 1, 1, result);
+        Assert.assertFalse(result.contains("§§"), result);
+    }
+
     @DataProvider(name = "immediatelyExitedTryHandlers")
     public Object[][] immediatelyExitedTryHandlers() {
         return new Object[][]{{"\"error\""}, {"register3"}};
