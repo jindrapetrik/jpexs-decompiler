@@ -23,6 +23,7 @@ import com.jpexs.decompiler.flash.gui.AppDialog;
 import com.jpexs.decompiler.flash.gui.FasterScrollPane;
 import com.jpexs.decompiler.flash.gui.Main;
 import com.jpexs.decompiler.flash.gui.PreviewPanel;
+import com.jpexs.decompiler.flash.gui.AntialiasedLabelUI;
 import com.jpexs.decompiler.flash.gui.TimelinedMaker;
 import com.jpexs.decompiler.flash.gui.View;
 import com.jpexs.decompiler.flash.tags.DefineButton2Tag;
@@ -69,7 +70,6 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.TreeSelectionEvent;
-import javax.swing.plaf.basic.BasicLabelUI;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.TreeNode;
 import javax.swing.tree.TreePath;
@@ -419,7 +419,7 @@ public class AddScriptDialog extends AppDialog {
         spriteFrameTree.setCellRenderer(new DefaultTreeCellRenderer() {
             {
                 if (View.isOceanic()) {
-                    setUI(new BasicLabelUI());
+                    setUI(new AntialiasedLabelUI());
                     setOpaque(false);
                     setBackgroundNonSelectionColor(Color.white);
                 }
@@ -661,7 +661,7 @@ public class AddScriptDialog extends AppDialog {
         instanceTree.setCellRenderer(new DefaultTreeCellRenderer() {
             {
                 if (View.isOceanic()) {
-                    setUI(new BasicLabelUI());
+                    setUI(new AntialiasedLabelUI());
                     setOpaque(false);
                     setBackgroundNonSelectionColor(Color.white);
                 }

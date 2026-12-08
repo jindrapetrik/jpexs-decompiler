@@ -36,7 +36,6 @@ import java.util.List;
 import java.util.Set;
 import javax.swing.JPanel;
 import javax.swing.JTree;
-import javax.swing.plaf.basic.BasicLabelUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
@@ -63,7 +62,7 @@ public class DepthStateTreePanel extends JPanel {
         DefaultTreeCellRenderer renderer = new DefaultTreeCellRenderer();
         if (View.isOceanic()) {
             tree.setBackground(Color.white);
-            renderer.setUI(new BasicLabelUI());
+            renderer.setUI(new AntialiasedLabelUI());
             renderer.setOpaque(false);
             renderer.setBackgroundNonSelectionColor(Color.white);
         }

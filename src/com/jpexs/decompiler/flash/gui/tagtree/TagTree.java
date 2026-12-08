@@ -18,6 +18,7 @@ package com.jpexs.decompiler.flash.gui.tagtree;
 
 import com.jpexs.decompiler.flash.IdentifiersDeobfuscation;
 import com.jpexs.decompiler.flash.abc.ScriptPack;
+import com.jpexs.decompiler.flash.gui.AntialiasedLabelUI;
 import com.jpexs.decompiler.flash.gui.AppStrings;
 import com.jpexs.decompiler.flash.gui.MainPanel;
 import com.jpexs.decompiler.flash.gui.TreeNodeType;
@@ -111,7 +112,6 @@ import java.awt.Component;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -120,7 +120,6 @@ import java.util.Map;
 import java.util.Set;
 import javax.swing.JLabel;
 import javax.swing.JTree;
-import javax.swing.plaf.basic.BasicLabelUI;
 import javax.swing.tree.DefaultTreeCellRenderer;
 
 /**
@@ -137,7 +136,7 @@ public class TagTree extends AbstractTagTree {
         private boolean semiTransparent = false;
 
         public TagTreeCellRenderer() {
-            setUI(new BasicLabelUI());
+            setUI(new AntialiasedLabelUI());
             setOpaque(false);
             if (View.isOceanic()) {
                 setBackgroundNonSelectionColor(Color.white);
@@ -146,10 +145,6 @@ public class TagTree extends AbstractTagTree {
 
         @Override
         protected void paintComponent(Graphics g) {
-            if (g instanceof Graphics2D) {
-                ((Graphics2D) g).setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
-                        RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            }
             super.paintComponent(g);
 
             if (semiTransparent) {
