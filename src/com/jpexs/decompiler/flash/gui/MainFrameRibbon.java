@@ -46,6 +46,8 @@ import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.HierarchyBoundsAdapter;
 import java.awt.event.HierarchyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowStateListener;
@@ -194,6 +196,7 @@ public final class MainFrameRibbon extends AppRibbonFrame {
         View.centerScreenMain(this);
 
         enableAeroSnap();
+        enableLinuxTopEdgeMaximize();
     }
 
     private boolean isAeroSnapAvailable() {
@@ -458,6 +461,60 @@ public final class MainFrameRibbon extends AppRibbonFrame {
 
                     Dwmapi.INSTANCE.DwmExtendFrameIntoClientArea(hwnd, margins);
                 }
+            }
+        });
+    }
+
+    private void enableLinuxTopEdgeMaximize() {
+        if (!System.getProperty("os.name").startsWith("Linux")) {
+            return;
+        }
+
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                RootPaneUI ui = getRootPane().getUI();
+                if (!(ui instanceof SubstanceRibbonRootPaneUI)) {
+                    return;
+                }
+
+                JComponent titlePane = ((SubstanceRibbonRootPaneUI) ui).getTitlePane();
+                if (titlePane == null) {
+                    return;
+                }
+
+                MouseAdapter dragHandler = new MouseAdapter() {
+                    private Point pressPoint;
+
+                    @Override
+                    public void mousePressed(MouseEvent e) {
+                        pressPoint = SwingUtilities.isLeftMouseButton(e) ? e.getLocationOnScreen() : null;
+                    }
+
+                    @Override
+                    public void mouseDragged(MouseEvent e) {
+                        if (pressPoint != null
+                                && pressPoint.distance(e.getLocationOnScreen()) > 4
+                                && (getExtendedState() & Frame.MAXIMIZED_BOTH) != 0) {
+                            setExtendedState(getExtendedState() & ~Frame.MAXIMIZED_BOTH);
+                        }
+                    }
+
+                    @Override
+                    public void mouseReleased(MouseEvent e) {
+                        GraphicsConfiguration gc = getGraphicsConfiguration();
+                        Point releasePoint = e.getLocationOnScreen();
+                        if (pressPoint != null
+                                && pressPoint.distance(releasePoint) > 4
+                                && gc != null
+                                && releasePoint.y <= gc.getBounds().y + 2) {
+                            setExtendedState(getExtendedState() | Frame.MAXIMIZED_BOTH);
+                        }
+                        pressPoint = null;
+                    }
+                };
+                titlePane.addMouseListener(dragHandler);
+                titlePane.addMouseMotionListener(dragHandler);
             }
         });
     }
