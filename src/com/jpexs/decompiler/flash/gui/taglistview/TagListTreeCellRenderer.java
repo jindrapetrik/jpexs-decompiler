@@ -18,6 +18,7 @@ package com.jpexs.decompiler.flash.gui.taglistview;
 
 import com.jpexs.decompiler.flash.abc.ScriptPack;
 import com.jpexs.decompiler.flash.gui.AppStrings;
+import com.jpexs.decompiler.flash.gui.AntialiasedLabelUI;
 import com.jpexs.decompiler.flash.gui.TreeNodeType;
 import com.jpexs.decompiler.flash.gui.View;
 import com.jpexs.decompiler.flash.gui.tagtree.AbstractTagTree;
@@ -39,7 +40,6 @@ import java.util.Map;
 import java.util.Set;
 import javax.swing.JLabel;
 import javax.swing.JTree;
-import javax.swing.plaf.basic.BasicLabelUI;
 import javax.swing.tree.DefaultTreeCellRenderer;
 
 /**
@@ -55,7 +55,7 @@ public class TagListTreeCellRenderer extends DefaultTreeCellRenderer {
 
     public TagListTreeCellRenderer() {
         if (View.isOceanic()) {
-            setUI(new BasicLabelUI());
+            setUI(new AntialiasedLabelUI());
             setOpaque(false);
             setBackgroundNonSelectionColor(Color.white);
         }
