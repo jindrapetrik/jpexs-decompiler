@@ -79,6 +79,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.Stack;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -1862,6 +1863,13 @@ public class Graph {
     /** Whether the enclosing graph may consume values left by this graph. */
     protected boolean hasSharedOperandStack() {
         return false;
+    }
+
+    /** Resolves stack operations after the dialect has finished structuring its commands. */
+    protected final void resolveStackTemporaries(List<GraphTargetItem> commands, BaseLocalData localData, Predicate<String> nameInUse) {
+        if (!hasSharedOperandStack()) {
+            StackTemporaryResolver.resolve(this, commands, localData.maxTempIndex, nameInUse);
+        }
     }
 
     private TranslateStack createTranslateStack(String path) {

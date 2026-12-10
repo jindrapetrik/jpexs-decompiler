@@ -348,16 +348,12 @@ public class ActionScript3AssembledDecompileTest extends ActionScript3DecompileT
     public void testPushPlacement() {
         decompileMethod("assembled", "testPushPlacement", "var a:int = 1;\r\n"
                 + "var b:* = 2;\r\n"
-                + "§§push(a);\r\n"
+                + "var _temp_1:* = a;\r\n"
                 + "a += 1;\r\n"
                 + "if(b >= 2)\r\n"
                 + "{\r\n"
-                + "b = §§pop() + 7;\r\n"
+                + "b = _temp_1 + 7;\r\n"
                 + "trace(b);\r\n"
-                + "}\r\n"
-                + "else\r\n"
-                + "{\r\n"
-                + "§§pop();\r\n"
                 + "}\r\n",
                 false);
     }
@@ -365,25 +361,23 @@ public class ActionScript3AssembledDecompileTest extends ActionScript3DecompileT
     @Test
     public void testPushWhile() {
         decompileMethod("assembled", "testPushWhile", "var _loc3_:int = 5;\n"
-                + "§§push(obfuscated[\"xxx\"] = new (getDefinitionByName(\"flash.utils\"+\".\"+\"ByteArray\"))());\n"
-                + "§§push(50);\n"
+                + "var _temp_5:* = obfuscated[\"xxx\"] = new (getDefinitionByName(\"flash.utils\"+\".\"+\"ByteArray\"))();\n"
+                + "var _temp_6:* = 50;\n"
                 + "while(true)\n"
                 + "{\n"
-                + "var _temp_2:* = §§pop();\n"
-                + "§§push(_temp_2);\n"
+                + "var _temp_2:* = _temp_6;\n"
+                + "_temp_6 = _temp_2;\n"
                 + "if(!_temp_2)\n"
                 + "{\n"
                 + "break;\n"
                 + "}\n"
-                + "var _temp_3:* = §§pop();\n"
-                + "var _temp_4:* = int(int(§§pop()) - 1);\n"
-                + "_temp_3[_temp_3.length] = 0x29 ^ 0x6F;\n"
-                + "_temp_3[_temp_3.length] = 9 ^ 0x54;\n"
-                + "§§push(_temp_3);\n"
-                + "§§push(_temp_4);\n"
-                + "}\n"
-                + "§§pop();\n"
-                + "§§pop();\r\n",
+                + "var _temp_3:* = int(int(_temp_6) - 1);\n"
+                + "var _temp_4:* = _temp_5;\n"
+                + "_temp_4[_temp_4.length] = 0x29 ^ 0x6F;\n"
+                + "_temp_4[_temp_4.length] = 9 ^ 0x54;\n"
+                + "_temp_5 = _temp_4;\n"
+                + "_temp_6 = _temp_3;\n"
+                + "}\r\n",
                 false);
     }
 

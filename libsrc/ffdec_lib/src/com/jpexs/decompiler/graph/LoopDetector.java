@@ -1442,35 +1442,36 @@ public class LoopDetector {
     }
      */
     private Set<GraphPartEdge> getBackEdges(GraphPart firstPart, List<ThrowState> throwStates) throws InterruptedException {
-        Stack<GraphPartEdge> stack = new Stack<>();
+        Deque<GraphPartEdge> stack = new ArrayDeque<>();
         stack.push(new GraphPartEdge(null, firstPart));
-        Stack<List<GraphPart>> pathStack = new Stack<>();
-        pathStack.push(new ArrayList<>());
         Set<GraphPart> visited = new HashSet<>();
+        Set<GraphPart> active = new HashSet<>();
 
         Set<GraphPartEdge> backEdges = new LinkedHashSet<>();
 
         while (!stack.isEmpty()) {
             GraphPartEdge edge = stack.pop();
-            List<GraphPart> path = pathStack.pop();
-            if (path.contains(edge.to)) {
-                backEdges.add(edge);
-            }
             GraphPart part = edge.to;
-            if (visited.contains(part)) {
+            if (part == null) {
+                active.remove(edge.from);
                 continue;
             }
-            visited.add(part);
-            List<GraphPart> subPath = new ArrayList<>(path);
-            subPath.add(part);
+            if (active.contains(part)) {
+                backEdges.add(edge);
+                continue;
+            }
+            if (!visited.add(part)) {
+                continue;
+            }
+            active.add(part);
+            // This entry closes the part after all its successors have been visited.
+            stack.push(new GraphPartEdge(part, null));
             for (GraphPart next : part.nextParts) {
                 stack.push(new GraphPartEdge(part, next));
-                pathStack.push(subPath);
             }
             for (ThrowState ts : throwStates) {
                 if (ts.throwingParts.contains(part)) {
                     stack.push(new GraphPartEdge(part, ts.targetPart));
-                    pathStack.push(subPath);
                 }
             }
         }

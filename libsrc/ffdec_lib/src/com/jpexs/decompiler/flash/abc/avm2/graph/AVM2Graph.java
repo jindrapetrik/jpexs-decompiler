@@ -893,7 +893,10 @@ public class AVM2Graph extends Graph {
         for (GraphPart head : g.heads) {
             populateParts(head, allParts);
         }
-        return g.translate(localData, staticOperation, path);
+        List<GraphTargetItem> commands = g.translate(localData, staticOperation, path);
+        g.resolveStackTemporaries(commands, localData, name -> localRegNames.containsValue(name)
+                || abc.constants.getStringId(name, false) > 0);
+        return commands;
     }
 
     /**

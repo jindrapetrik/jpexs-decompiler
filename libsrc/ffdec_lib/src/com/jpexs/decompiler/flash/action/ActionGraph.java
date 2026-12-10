@@ -1365,6 +1365,12 @@ public class ActionGraph extends Graph {
         ActionLocalData ald = (ActionLocalData) localData;
 
         makeDefineRegistersUp(ret, new HashSet<>(ald.regNames.keySet()));
+        resolveStackTemporaries(ret, localData, name -> ald.regNames.containsValue(name)
+                || getGraphCode().getVariables().containsKey(name)
+                || getGraphCode().getActions().stream().filter(ActionPush.class::isInstance)
+                        .map(ActionPush.class::cast).anyMatch(push -> push.values.contains(name)
+                                || (push.replacement != null && push.replacement.contains(name))
+                                || (push.constantPool != null && push.constantPool.contains(name))));
         return ret;
     }
 

@@ -893,12 +893,44 @@ public class ActionScript2GraphTest {
     }
 
     @Test
-    public void testConsumedValueAfterClassDetectionStaysOnStack() throws Exception {
+    public void testConsumedValueAfterClassDetectionUsesTemporary() throws Exception {
         String result = decompileClassWithSavedStackValue(true);
         Assert.assertTrue(result.contains("class Test"), result);
-        Assert.assertTrue(result.contains("§§push(false)"), result);
-        Assert.assertTrue(result.contains("trace(§§pop())"), result);
+        Assert.assertTrue(result.contains("var _temp_1 = false;"), result);
+        Assert.assertTrue(result.contains("trace(_temp_1);"), result);
+        Assert.assertFalse(result.contains("§§"), result);
         Assert.assertFalse(result.contains("unpopped"), result);
+    }
+
+    private String carriedStackPcode(String join) {
+        return "Push \"left\", \"right\", \"flag\"\nGetVariable\nIf onTrue\n"
+                + "Push \"false branch\"\nTrace\nJump join\n"
+                + "onTrue: Push \"true branch\"\nTrace\n"
+                + "join: " + join + "StringAdd\nTrace\n";
+    }
+
+    @Test
+    public void testTemporariesReadStackInOrderAfterBranch() throws Exception {
+        String result = decompilePcode(carriedStackPcode(""), 4);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertTrue(result.startsWith("var _temp_1 = \"left\";\nvar _temp_2 = \"right\";\n"), result);
+        Assert.assertTrue(result.endsWith("trace(_temp_1 add _temp_2);"), result);
+    }
+
+    @Test
+    public void testSwapOfStackValuesCarriedAcrossBranch() throws Exception {
+        String result = decompilePcode(carriedStackPcode("StackSwap\n"), 5);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertTrue(result.startsWith("var _temp_3 = \"left\";\nvar _temp_4 = \"right\";\n"), result);
+        Assert.assertTrue(result.endsWith("var _temp_1 = _temp_4;\nvar _temp_2 = _temp_3;\ntrace(_temp_1 add _temp_2);"), result);
+    }
+
+    @Test
+    public void testSwapOfExpressionReadingStackValueCarriedAcrossBranch() throws Exception {
+        String result = decompilePcode(carriedStackPcode("Push \"!\"\nStringAdd\nStackSwap\n"), 5);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertTrue(result.startsWith("var _temp_3 = \"left\";\nvar _temp_4 = \"right\";\n"), result);
+        Assert.assertTrue(result.endsWith("var _temp_1 = _temp_4 add \"!\";\nvar _temp_2 = _temp_3;\ntrace(_temp_1 add _temp_2);"), result);
     }
 
     @DataProvider(name = "functionsInLoops")
