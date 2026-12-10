@@ -19,7 +19,9 @@ package com.jpexs.decompiler.graph;
 import com.jpexs.decompiler.flash.action.model.FunctionActionItem;
 import com.jpexs.decompiler.flash.action.model.clauses.ClassActionItem;
 import com.jpexs.decompiler.flash.action.model.clauses.WithActionItem;
+import com.jpexs.decompiler.flash.ecma.Undefined;
 import com.jpexs.decompiler.graph.model.AndItem;
+import com.jpexs.decompiler.graph.model.BinaryOpItem;
 import com.jpexs.decompiler.graph.model.BreakItem;
 import com.jpexs.decompiler.graph.model.ContinueItem;
 import com.jpexs.decompiler.graph.model.DefaultItem;
@@ -59,6 +61,8 @@ import java.util.function.Predicate;
  * structuring. Each depth has one temporary shared by all incoming paths.
  */
 public final class StackTemporaryResolver {
+
+    private static final int EMPTY_STACK = -1;
 
     private static final class Step {
         final GraphTargetItem item;
@@ -231,7 +235,7 @@ public final class StackTemporaryResolver {
             List<PopItem> reads = new ArrayList<>();
             if (isUnresolvedPop(item)) {
                 reads.add((PopItem) item);
-                if (!step.usedAsValue) {
+                if (!step.usedAsValue && depth > 0) {
                     discards.add(step);
                 }
             } else if (item != null && !(item instanceof WhileItem)) {
@@ -241,15 +245,16 @@ public final class StackTemporaryResolver {
             }
             reads.sort(Comparator.comparingLong(pop -> pop.order));
             for (PopItem pop : reads) {
-                if (--depth < 0) {
+                if (depth == 0 && !graph.useUndefinedOnStackUnderflow()) {
                     return false;
                 }
-                Integer previous = pops.putIfAbsent(pop, depth);
-                if (previous != null && previous != depth) {
+                int slot = depth == 0 ? EMPTY_STACK : --depth;
+                Integer previous = pops.putIfAbsent(pop, slot);
+                if (previous != null && previous != slot) {
                     return false;
                 }
-                if (!discards.contains(step)) {
-                    readSlots.add(depth);
+                if (slot != EMPTY_STACK && !discards.contains(step)) {
+                    readSlots.add(slot);
                 }
             }
             if (item instanceof PushItem) {
@@ -330,8 +335,16 @@ public final class StackTemporaryResolver {
     }
 
     private static boolean hasConditionalStackOperations(GraphTargetItem item) {
-        return (item instanceof AndItem || item instanceof OrItem || item instanceof TernarOpItem)
-                && contains(item, StackTemporaryResolver::isStackOperation);
+        // The left operand and the ternary condition always run.
+        if (item instanceof AndItem || item instanceof OrItem) {
+            return contains(((BinaryOpItem) item).rightSide, StackTemporaryResolver::isStackOperation);
+        }
+        if (item instanceof TernarOpItem) {
+            TernarOpItem ternary = (TernarOpItem) item;
+            return contains(ternary.onTrue, StackTemporaryResolver::isStackOperation)
+                    || contains(ternary.onFalse, StackTemporaryResolver::isStackOperation);
+        }
+        return false;
     }
 
     private static boolean contains(GraphTargetItem item, Predicate<GraphTargetItem> match) {
@@ -379,7 +392,9 @@ public final class StackTemporaryResolver {
             }
         }
         pops.forEach((pop, slot) -> {
-            if (readSlots.contains(slot)) {
+            if (slot == EMPTY_STACK) {
+                pop.resolvedValue = dialect.valToItem(Undefined.INSTANCE);
+            } else if (readSlots.contains(slot)) {
                 pop.resolvedValue = new TemporaryItem(dialect, pop.getSrc(), pop.getLineStartItem(), TypeItem.UNBOUNDED, tempIndices.get(slot));
             }
         });

@@ -1865,6 +1865,11 @@ public class Graph {
         return false;
     }
 
+    /** Whether an empty operand stack supplies undefined to a pop. */
+    protected boolean useUndefinedOnStackUnderflow() {
+        return false;
+    }
+
     /** Resolves stack operations after the dialect has finished structuring its commands. */
     protected final void resolveStackTemporaries(List<GraphTargetItem> commands, BaseLocalData localData, Predicate<String> nameInUse) {
         if (!hasSharedOperandStack()) {

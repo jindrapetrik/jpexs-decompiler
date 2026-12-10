@@ -910,6 +910,34 @@ public class ActionScript2GraphTest {
     }
 
     @Test
+    public void testEmptyStackPopUsesUndefined() throws Exception {
+        for (int version : new int[]{4, SWF.DEFAULT_VERSION}) {
+            Assert.assertEquals(decompilePcode("Trace\nPop\n", version), "trace(undefined);\nundefined;");
+        }
+    }
+
+    @Test
+    public void testEmptyStackPopInLeftSideOfShortCircuit() throws Exception {
+        String pcode = "Push \"this\"\nGetVariable\nPush \"value\"\nGetMember\nEquals2\nNot\n"
+                + "PushDuplicate\nNot\nIf done\nPop\n"
+                + "Push 0, \"this\"\nGetVariable\nPush \"value\"\nGetMember\nPush \"length\"\nGetMember\nLess2\n"
+                + "done: Return\n";
+        Assert.assertEquals(decompilePcode(pcode, 5), "return undefined != this.value && 0 < this.value.length;");
+    }
+
+    @Test
+    public void testMissingOperandAfterReadingCarriedStackValue() throws Exception {
+        String pcode = "Push \"saved\", \"flag\"\nGetVariable\nIf onTrue\n"
+                + "Push \"false branch\"\nTrace\nJump join\n"
+                + "onTrue: Push \"true branch\"\nTrace\n"
+                + "join: StringAdd\nTrace\n";
+        String result = decompilePcode(pcode, 4);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertTrue(result.startsWith("var _temp_1 = \"saved\";\n"), result);
+        Assert.assertTrue(result.endsWith("trace(undefined add _temp_1);"), result);
+    }
+
+    @Test
     public void testTemporariesReadStackInOrderAfterBranch() throws Exception {
         String result = decompilePcode(carriedStackPcode(""), 4);
         Assert.assertFalse(result.contains("§§"), result);
