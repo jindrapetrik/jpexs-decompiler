@@ -130,18 +130,28 @@ public class StackTemporaryResolverTest {
     @DataProvider
     public Object[][] propertyLookupBeforeLoop() {
         return new Object[][]{
-            {SlotLocation.OWN, false, true},
-            {SlotLocation.OWN, true, false},
-            {SlotLocation.MISSING, false, false},
-            {SlotLocation.INHERITED, false, true},
-            {SlotLocation.INHERITED, true, false},
-            {SlotLocation.OTHER_NAMESPACE, false, false},
-            {SlotLocation.AMBIGUOUS_BASE, false, false}
+            {SlotLocation.OWN, false, MethodLocation.METHOD, true},
+            {SlotLocation.OWN, true, MethodLocation.METHOD, false},
+            {SlotLocation.MISSING, false, MethodLocation.METHOD, false},
+            {SlotLocation.INHERITED, false, MethodLocation.METHOD, true},
+            {SlotLocation.INHERITED, true, MethodLocation.METHOD, false},
+            {SlotLocation.OTHER_NAMESPACE, false, MethodLocation.METHOD, false},
+            {SlotLocation.AMBIGUOUS_BASE, false, MethodLocation.METHOD, false},
+            {SlotLocation.OWN, false, MethodLocation.CONSTRUCTOR, true},
+            {SlotLocation.OWN, true, MethodLocation.CONSTRUCTOR, false},
+            {SlotLocation.INHERITED, false, MethodLocation.CONSTRUCTOR, true},
+            {SlotLocation.MISSING, false, MethodLocation.CONSTRUCTOR, false},
+            {SlotLocation.OWN, false, MethodLocation.NESTED, false},
+            {SlotLocation.INHERITED, false, MethodLocation.NESTED, false}
         };
     }
 
     private enum SlotLocation {
         OWN, MISSING, INHERITED, OTHER_NAMESPACE, AMBIGUOUS_BASE
+    }
+
+    private enum MethodLocation {
+        METHOD, CONSTRUCTOR, NESTED
     }
 
     private static ABC addAbc(SWF swf) {
@@ -168,14 +178,17 @@ public class StackTemporaryResolverTest {
     }
 
     @Test(dataProvider = "propertyLookupBeforeLoop")
-    public void testOnlyFixedInstanceSlotLookupMovesPastLoop(SlotLocation location, boolean withScope, boolean inline) {
+    public void testOnlyFixedInstanceSlotLookupMovesPastLoop(SlotLocation location, boolean withScope, MethodLocation methodLocation, boolean inline) {
         SWF swf = new SWF();
         ABC abc = addAbc(swf);
         InstanceInfo instance = new InstanceInfo();
         abc.instance_info.add(instance);
-        TraitMethodGetterSetter method = new TraitMethodGetterSetter();
-        method.method_info = 0;
-        instance.instance_traits.traits.add(method);
+        instance.iinit_index = methodLocation == MethodLocation.CONSTRUCTOR ? 0 : 1;
+        if (methodLocation == MethodLocation.METHOD) {
+            TraitMethodGetterSetter method = new TraitMethodGetterSetter();
+            method.method_info = 0;
+            instance.instance_traits.traits.add(method);
+        }
 
         int field = abc.constants.getQnameId("field", Namespace.KIND_PACKAGE, "", true);
         if (location == SlotLocation.OWN) {
@@ -198,7 +211,7 @@ public class StackTemporaryResolverTest {
             code.code.add(new AVM2Instruction(3, AVM2Instructions.PushWith, null));
         }
         MethodBody body = new MethodBody(abc, new Traits(), new byte[0], new ABCException[0]);
-        body.method_info = method.method_info;
+        body.method_info = 0;
         body.setCode(code);
         Graph graph = new AVM2Graph(10, null, code, abc, body, false, 0, 0, null, null, null, null, null, null);
 

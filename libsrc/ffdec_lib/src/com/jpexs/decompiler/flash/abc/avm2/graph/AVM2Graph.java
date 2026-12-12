@@ -314,7 +314,7 @@ public class AVM2Graph extends Graph {
 
     private boolean hasFixedThisScope(InstanceInfo instance) {
         // A nested function can carry the same class index but use a different local 0.
-        if (instance.instance_traits.traits.stream().noneMatch(trait -> trait instanceof TraitMethodGetterSetter
+        if (body.method_info != instance.iinit_index && instance.instance_traits.traits.stream().noneMatch(trait -> trait instanceof TraitMethodGetterSetter
                 && ((TraitMethodGetterSetter) trait).method_info == body.method_info)) {
             return false;
         }
