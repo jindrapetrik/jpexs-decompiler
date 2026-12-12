@@ -411,6 +411,21 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
     }
 
     @Test
+    public void testSimplificationKeepsBranchOnLexicalProperty() throws Exception {
+        boolean originalSimplify = Configuration.simplifyExpressions.get();
+        Configuration.simplifyExpressions.set(true);
+        try {
+            String property = "QName(PackageNamespace(\"\"),\"enabled\")\n";
+            decompilePCode("findproperty " + property + "getproperty " + property
+                    + "iffalse done\n" + switchTrace("live") + "done: pushfalse\niftrue dead\nreturnvoid\n"
+                    + "dead: " + switchTrace("unreachable"),
+                    "         if(enabled)\n         {\n            trace(\"live\");\n         }\n");
+        } finally {
+            Configuration.simplifyExpressions.set(originalSimplify);
+        }
+    }
+
+    @Test
     public void testManyConstantRegisterBranches() throws Exception {
         StringBuilder pcode = new StringBuilder("pushfalse\npushtrue\nsetlocal 128\nsetlocal 129\n");
         StringBuilder expected = new StringBuilder();
