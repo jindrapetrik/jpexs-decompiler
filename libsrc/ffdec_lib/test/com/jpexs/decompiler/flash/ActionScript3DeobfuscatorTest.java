@@ -3050,4 +3050,29 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
         assertTrue(classSource.contains("public static var literal:int = 42;"), res);
         assertTrue(scriptSource.contains("var _loc1_:Array = [7];\nTest.data = _loc1_;"), res);
     }
+
+    @DataProvider
+    public Object[][] newlyBoundClassInitializers() {
+        return new Object[][]{{"", true}, {" = [1]", false}};
+    }
+
+    @Test(dataProvider = "newlyBoundClassInitializers")
+    public void testStaticFieldWriteOnNewlyBoundClass(String classInitializer, boolean promote) throws Exception {
+        String result = recompileSource("package { public class Test { public static var data:Array"
+                + classInitializer + "; } }",
+                "code\n"
+                + "getlocal0\npushscope\ngetglobalscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\npushscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\nnewclass 0\npopscope\n"
+                + "dup\nsetlocal1\ninitproperty QName(PackageNamespace(\"\"),\"Test\")\n"
+                + "getlocal1\nnewarray 0\nsetproperty QName(PackageNamespace(\"\"),\"data\")\nreturnvoid\n");
+        Assert.assertFalse(result.contains("§§newclass"), result);
+        if (promote) {
+            assertTrue(result.contains("public static var data:Array = [];"), result);
+            Assert.assertFalse(result.contains("Test.data ="), result);
+        } else {
+            assertTrue(result.contains("public static var data:Array = [1];"), result);
+            assertTrue(result.contains("Test.data = [];"), result);
+        }
+    }
 }
