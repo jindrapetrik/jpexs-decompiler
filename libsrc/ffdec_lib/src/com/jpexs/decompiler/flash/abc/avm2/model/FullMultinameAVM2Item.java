@@ -19,6 +19,7 @@ package com.jpexs.decompiler.flash.abc.avm2.model;
 import com.jpexs.decompiler.flash.IdentifiersDeobfuscation;
 import com.jpexs.decompiler.flash.abc.ABC;
 import com.jpexs.decompiler.flash.abc.avm2.AVM2ConstantPool;
+import com.jpexs.decompiler.flash.abc.types.Multiname;
 import com.jpexs.decompiler.flash.abc.types.Namespace;
 import com.jpexs.decompiler.flash.configuration.Configuration;
 import com.jpexs.decompiler.flash.exporters.modes.ScriptExportMode;
@@ -210,6 +211,12 @@ public class FullMultinameAVM2Item extends AVM2Item {
             writer.append("::");
         }
         if (name != null) {
+            if (namespace == null && multinameIndex > 0) {
+                DottedChain alias = writer.getNamespaceAlias(localData.constantsAvm2.getMultiname(multinameIndex));
+                if (alias != null) {
+                    writer.append(alias.getLast()).append("::");
+                }
+            }
             writer.append("[");
             if (name instanceof IntegerValueAVM2Item) {
                 name.toString(writer, localData);
@@ -221,6 +228,21 @@ public class FullMultinameAVM2Item extends AVM2Item {
             AVM2ConstantPool constants = localData.constantsAvm2;
             List<DottedChain> fullyQualifiedNames = afterDot ? new ArrayList<>() : localData.fullyQualifiedNames;
             if (multinameIndex > 0 && multinameIndex < constants.getMultinameCount()) {
+                Multiname multiname = constants.getMultiname(multinameIndex);
+                if (!afterDot && isActivationLocal(multiname, localData)) {
+                    return writer.append(multiname.getName(localData.usedDeobfuscations,
+                            localData.abc, constants, new ArrayList<>(), false, false));
+                }
+                DottedChain alias = writer.getNamespaceAlias(multiname);
+                if (alias != null) {
+                    String identifier = multiname.getName(localData.usedDeobfuscations,
+                            localData.abc, constants, new ArrayList<>(), false, false);
+                    if (multiname.isAttribute()) {
+                        writer.append("@");
+                        identifier = identifier.substring(1);
+                    }
+                    return writer.append(alias.getLast()).append("::").append(identifier);
+                }
                 if (!afterDot && !property) {
                     String packageProperty = getLexicalPackagePropertyName(constants.getMultiname(multinameIndex), localData);
                     if (packageProperty != null) {

@@ -609,6 +609,9 @@ public final class MethodBody implements Cloneable {
                         fullyQualifiedNames2.remove(tname);
                     }
                     
+                    if (writer.getNamespaceAliases() != null) {
+                        writer.getNamespaceAliases().writeUses(this, writer);
+                    }
                     Graph.graphToString(convertedItems, writer, LocalData.create(callStack, abcIndex, abc, localRegNames, fullyQualifiedNames2, seenMethods, exportMode, swfVersion, usedDeobfuscations, classIndex, scriptIndex));
                     //writer.endMethod();
                 } else if (convertException instanceof TimeoutException) {

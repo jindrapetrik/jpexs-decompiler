@@ -42,6 +42,7 @@ import com.jpexs.decompiler.flash.exporters.modes.ScriptExportMode;
 import com.jpexs.decompiler.flash.exporters.settings.ScriptExportSettings;
 import com.jpexs.decompiler.flash.helpers.FileTextWriter;
 import com.jpexs.decompiler.flash.helpers.GraphTextWriter;
+import com.jpexs.decompiler.flash.helpers.NamespaceAliases;
 import com.jpexs.decompiler.flash.helpers.HighlightedText;
 import com.jpexs.decompiler.flash.helpers.NulWriter;
 import com.jpexs.decompiler.flash.helpers.hilight.Highlighting;
@@ -492,9 +493,26 @@ public class ScriptPack extends AS3ClassTreeItem {
             if (!first) {
                 writer.newLine();
             }
+            boolean firstNamespace = true;
             for (Map.Entry<String, DottedChain> entry : writer.getGeneratedNamespaces().entrySet()) {
+                if (!firstNamespace) {
+                    writer.newLine();
+                }
+                firstNamespace = false;
                 writer.appendNoHilight("namespace " + entry.getValue().getLast() + " = \""
                         + Helper.escapeActionScriptString(entry.getKey()) + "\";").newLine();
+            }
+        }
+        if (writer.getNamespaceAliases() != null && !writer.getNamespaceAliases().getDeclarations().isEmpty()) {
+            writer.newLine();
+            boolean firstNamespace = true;
+            for (Map.Entry<DottedChain, String> entry : writer.getNamespaceAliases().getDeclarations().entrySet()) {
+                if (!firstNamespace) {
+                    writer.newLine();
+                }
+                firstNamespace = false;
+                writer.appendNoHilight("namespace " + entry.getKey().getLast() + " = \""
+                        + Helper.escapeActionScriptString(entry.getValue()) + "\";").newLine();
             }
         }
         IdentifiersDeobfuscation.writeCurrentScriptReplacements(writer, usedDeobfuscations, abc.getSwf());
@@ -553,11 +571,15 @@ public class ScriptPack extends AS3ClassTreeItem {
         writer.continueMeasure();
 
         Map<String, DottedChain> previousNamespaces = writer.getGeneratedNamespaces();
+        NamespaceAliases previousAliases = writer.getNamespaceAliases();
+        NamespaceAliases aliases = new NamespaceAliases(abc, abcIndex, scriptIndex);
         writer.setGeneratedNamespaces(new LinkedHashMap<>());
+        writer.setNamespaceAliases(aliases);
         try {
             appendTo(usedDeobfuscations, abcIndex, writer, traits, convertData, exportMode, parallel, exportAllClasses);
         } finally {
             writer.setGeneratedNamespaces(previousNamespaces);
+            writer.setNamespaceAliases(previousAliases);
         }
     }
 
