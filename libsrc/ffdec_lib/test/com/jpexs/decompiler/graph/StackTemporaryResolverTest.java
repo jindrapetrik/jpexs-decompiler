@@ -226,6 +226,35 @@ public class StackTemporaryResolverTest {
         }
     }
 
+    @Test
+    public void testLocalReadAfterAssignmentDoesNotPopAgain() {
+        ABC abc = new ABC(null);
+        AVM2Code code = new AVM2Code();
+        MethodBody body = new MethodBody(abc, new Traits(), new byte[0], new ABCException[0]);
+        body.setCode(code);
+        Graph graph = new AVM2Graph(10, null, code, abc, body, false, 0, 0, null, null, null, null, null, null);
+
+        GraphTargetItem condition = new LocalRegAVM2Item(null, null, 1, null, TypeItem.BOOLEAN);
+        List<GraphTargetItem> onTrue = new ArrayList<>(Collections.singletonList(new PushItem(DIALECT.valToItem(true))));
+        List<GraphTargetItem> onFalse = new ArrayList<>(Collections.singletonList(new PushItem(DIALECT.valToItem(false))));
+        IfItem branch = new IfItem(DIALECT, null, null, condition, onTrue, onFalse);
+        PopItem pop = new PopItem(DIALECT, null, null);
+        GraphTargetItem value = new ConvertAVM2Item(null, null, pop, TypeItem.BOOLEAN);
+        SetLocalAVM2Item store = new SetLocalAVM2Item(null, null, 2, value, TypeItem.BOOLEAN);
+        SetLocalAVM2Item read = new SetLocalAVM2Item(null, null, 2, value, TypeItem.BOOLEAN);
+        read.hideValue = true;
+        IfItem use = new IfItem(DIALECT, null, null, read, new ArrayList<>(), new ArrayList<>());
+        List<GraphTargetItem> commands = new ArrayList<>(Arrays.asList(branch, store, use));
+
+        StackTemporaryResolver.resolve(graph, commands, new Reference<>(0), nameInUse -> false);
+
+        Assert.assertTrue(pop.resolvedValue instanceof TemporaryItem);
+        int tempIndex = ((TemporaryItem) pop.resolvedValue).getTempIndex();
+        Assert.assertEquals(((SetTemporaryItem) onTrue.get(0)).getTempIndex(), tempIndex);
+        Assert.assertEquals(((SetTemporaryItem) onFalse.get(0)).getTempIndex(), tempIndex);
+        Assert.assertSame(use.expression, read);
+    }
+
     @DataProvider
     public Object[][] temporaryWrites() {
         return new Object[][]{{2}, {1}};

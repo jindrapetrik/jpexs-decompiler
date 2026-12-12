@@ -2979,6 +2979,10 @@ public class AVM2Graph extends Graph {
      */
     @Override
     protected List<GraphTargetItem> getPrintedChildren(GraphTargetItem item) {
+        if (item instanceof SetLocalAVM2Item && ((SetLocalAVM2Item) item).hideValue) {
+            // This occurrence only reads the local; the assignment evaluates the value separately.
+            return Collections.emptyList();
+        }
         if (item instanceof SetTypeAVM2Item) {
             SetTypeAVM2Item setType = (SetTypeAVM2Item) item;
             if (setType.getCompoundValue() != null) {
