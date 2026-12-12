@@ -5045,7 +5045,9 @@ public final class SWF implements SWFContainerItem, Timelined, Openable {
             try {
                 ByteArrayRange actionBytes = src.getActionBytes();
                 int prevLength = actionBytes.getPos();
-                SWFInputStream rri = new SWFInputStream(swf, actionBytes.getArray());
+                // Keep bytes before the entry available for backward jumps,
+                // but do not let malformed container headers read later tags.
+                SWFInputStream rri = new SWFInputStream(swf, actionBytes.getArray(), 0L, prevLength + actionBytes.getLength());
                 if (prevLength != 0) {
                     rri.seek(prevLength);
                 }

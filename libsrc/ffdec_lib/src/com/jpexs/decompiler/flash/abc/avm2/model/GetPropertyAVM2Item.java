@@ -101,7 +101,8 @@ public class GetPropertyAVM2Item extends AVM2Item {
 
     @Override
     public boolean isCompileTime(Set<GraphTargetItem> dependencies) {
-        if ((object instanceof SimpleValue) && (((SimpleValue) object).isSimpleValue())) {
+        // A simple receiver can be a scope lookup whose value is only known at runtime.
+        if (object instanceof SimpleValue && ((SimpleValue) object).isSimpleValue() && object.isCompileTime(dependencies)) {
             return true;
         }
         if (object instanceof NewArrayAVM2Item) {

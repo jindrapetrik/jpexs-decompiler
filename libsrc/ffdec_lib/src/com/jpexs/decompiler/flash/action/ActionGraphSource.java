@@ -46,6 +46,9 @@ public class ActionGraphSource extends GraphSource {
      */
     private final ActionList actions;
 
+    /** Complete script, including bytes beyond the current container's end. */
+    private List<Action> completeActions;
+
     /**
      * SWF version
      */
@@ -95,6 +98,14 @@ public class ActionGraphSource extends GraphSource {
         return actions;
     }
 
+    List<Action> getCompleteActions() {
+        return completeActions;
+    }
+
+    void setCompleteActions(List<Action> completeActions) {
+        this.completeActions = completeActions;
+    }
+
     /**
      * Constructs new ActionGraphSource
      *
@@ -110,6 +121,7 @@ public class ActionGraphSource extends GraphSource {
     public ActionGraphSource(String path, boolean insideDoInitAction, List<Action> actions, int version, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, String charset, int startIp) {
         this.startIp = startIp;
         this.actions = actions instanceof ActionList ? (ActionList) actions : new ActionList(actions, charset);        
+        this.completeActions = actions;
         this.version = version;
         this.registerNames = registerNames;
         this.variables = variables;

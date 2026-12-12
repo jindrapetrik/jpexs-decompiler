@@ -1334,6 +1334,9 @@ public final class Configuration {
     @ConfigurationDefaultBoolean(true)
     @ConfigurationCategory("deobfuscation")
     public static ConfigurationItem<Boolean> deobfuscateAs12RemoveGlobalDebugResolve = null;
+    
+    @ConfigurationDefaultBoolean(false)
+    public static ConfigurationItem<Boolean> logTagReadingErrors = null;
 
     private static Map<String, String> configurationDescriptions = new LinkedHashMap<>();
     private static Map<String, String> configurationTitles = new LinkedHashMap<>();

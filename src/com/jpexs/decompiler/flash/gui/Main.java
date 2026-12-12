@@ -2223,7 +2223,13 @@ public class Main {
                     executeAfterOpen.opened(fopenable);
                 }
 
-                SwingUtilities.invokeLater(() -> offerCustomSwfProfiles(openableLists));
+                /*
+                 Commented out - many obfuscated SWFs contain unknown tags
+                 and are not adept for using SWF profiles.
+                 User needs to select swf profile manually using context menu on SWF or Unknown tag
+                */
+                
+                // SwingUtilities.invokeLater(() -> offerCustomSwfProfiles(openableLists));
             });
 
             return true;

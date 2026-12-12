@@ -112,7 +112,6 @@ import javax.swing.UIManager;
 import javax.swing.event.TreeModelListener;
 import javax.swing.event.TreeSelectionEvent;
 import javax.swing.event.TreeSelectionListener;
-import javax.swing.plaf.basic.BasicLabelUI;
 import javax.swing.plaf.basic.BasicTreeUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
@@ -937,7 +936,7 @@ public class GenericTagTreePanel extends GenericTagPanel {
 
         public MyTreeCellRenderer() {
             if (View.isOceanic()) {
-                setUI(new BasicLabelUI());
+                setUI(new AntialiasedLabelUI());
                 setOpaque(false);
                 setBackgroundNonSelectionColor(Color.white);
             }

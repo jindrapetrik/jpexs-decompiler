@@ -24,6 +24,7 @@ import com.jpexs.decompiler.flash.abc.avm2.AVM2Code;
 import com.jpexs.decompiler.flash.abc.avm2.AVM2FinalProcessLocalData;
 import com.jpexs.decompiler.flash.abc.avm2.CodeStats;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instruction;
+import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instructions;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.InstructionDefinition;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.construction.NewCatchIns;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.debug.DebugFileIns;
@@ -93,7 +94,12 @@ import com.jpexs.decompiler.flash.abc.avm2.model.operations.StrictEqAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.operations.StrictNeqAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.parser.script.AbcIndexing;
 import com.jpexs.decompiler.flash.abc.types.ABCException;
+import com.jpexs.decompiler.flash.abc.types.InstanceInfo;
 import com.jpexs.decompiler.flash.abc.types.MethodBody;
+import com.jpexs.decompiler.flash.abc.types.Multiname;
+import com.jpexs.decompiler.flash.abc.types.traits.Trait;
+import com.jpexs.decompiler.flash.abc.types.traits.TraitMethodGetterSetter;
+import com.jpexs.decompiler.flash.abc.types.traits.TraitSlotConst;
 import com.jpexs.decompiler.graph.AbstractGraphTargetRecursiveVisitor;
 import com.jpexs.decompiler.graph.AbstractGraphTargetVisitor;
 import com.jpexs.decompiler.graph.Block;
@@ -154,6 +160,7 @@ import java.util.Set;
 import java.util.Stack;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.IntFunction;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -179,6 +186,8 @@ public class AVM2Graph extends Graph {
      */
     private final MethodBody body;
     private final int swfVersion;
+    private final int instanceClassIndex;
+    private Boolean fixedThisScope;
 
     /**
      * ABC indexing
@@ -245,6 +254,96 @@ public class AVM2Graph extends Graph {
         this.body = body;
         this.swfVersion = swfVersion;
         this.abcIndex = abcIndex;
+        this.instanceClassIndex = isStatic ? -1 : classIndex;
+    }
+
+    @Override
+    protected boolean isStablePropertyLookup(GraphTargetItem value) {
+        if (!(value instanceof FindPropertyAVM2Item) || instanceClassIndex < 0 || instanceClassIndex >= abc.instance_info.size()) {
+            return false;
+        }
+        GraphTargetItem propertyName = ((FindPropertyAVM2Item) value).propertyName;
+        if (!(propertyName instanceof FullMultinameAVM2Item)) {
+            return false;
+        }
+        FullMultinameAVM2Item name = (FullMultinameAVM2Item) propertyName;
+        if (name.isRuntime() || name.multinameIndex <= 0 || name.multinameIndex >= abc.constants.getMultinameCount()) {
+            return false;
+        }
+        Multiname lookup = abc.constants.getMultiname(name.multinameIndex);
+        if (lookup == null || lookup.kind != Multiname.QNAME || lookup.name_index == 0 || lookup.namespace_index == 0) {
+            return false;
+        }
+
+        InstanceInfo instance = abc.instance_info.get(instanceClassIndex);
+        if (fixedThisScope == null) {
+            fixedThisScope = hasFixedThisScope(instance);
+        }
+        if (!fixedThisScope) {
+            return false;
+        }
+
+        // A declared slot belongs to the receiver even when a superclass declares it.
+        Set<InstanceInfo> visited = new HashSet<>();
+        ABC declaringAbc = abc;
+        while (visited.add(instance)) {
+            for (Trait trait : instance.instance_traits.traits) {
+                if (trait.deleted) {
+                    continue;
+                }
+                Multiname declared = trait.getName(declaringAbc);
+                if (declared != null && declared.kind == Multiname.QNAME
+                        && (declaringAbc == abc && declared.name_index == lookup.name_index && declared.namespace_index == lookup.namespace_index
+                        || lookup.hasSamePackageQName(abc.constants, declared, declaringAbc.constants))) {
+                    return trait instanceof TraitSlotConst;
+                }
+            }
+            if (instance.super_index <= 0 || instance.super_index >= declaringAbc.constants.getMultinameCount()) {
+                return false;
+            }
+            Multiname superclassName = declaringAbc.constants.getMultiname(instance.super_index);
+            AbcIndexing.ClassIndex superclass = AbcIndexing.findUniquePackageClass(declaringAbc, superclassName);
+            if (superclass == null) {
+                return false;
+            }
+            declaringAbc = superclass.abc;
+            instance = declaringAbc.instance_info.get(superclass.index);
+        }
+        return false;
+    }
+
+    private boolean hasFixedThisScope(InstanceInfo instance) {
+        // A nested function can carry the same class index but use a different local 0.
+        if (instance.instance_traits.traits.stream().noneMatch(trait -> trait instanceof TraitMethodGetterSetter
+                && ((TraitMethodGetterSetter) trait).method_info == body.method_info)) {
+            return false;
+        }
+        // The method pushes its receiver at entry and never changes the scope stack again.
+        boolean readThis = false;
+        int scopePush = -1;
+        for (int i = 0; i < avm2code.code.size(); i++) {
+            AVM2Instruction instruction = avm2code.code.get(i);
+            int opcode = instruction.definition.instructionCode;
+            if (opcode == AVM2Instructions.Debug || opcode == AVM2Instructions.DebugLine
+                    || opcode == AVM2Instructions.DebugFile || opcode == AVM2Instructions.Nop || opcode == AVM2Instructions.Label) {
+                continue;
+            }
+            if (scopePush < 0) {
+                if (readThis && opcode == AVM2Instructions.PushScope) {
+                    scopePush = i;
+                } else if (!readThis && opcode == AVM2Instructions.GetLocal0) {
+                    readThis = true;
+                } else if (readThis || !(opcode == AVM2Instructions.PushTrue || opcode == AVM2Instructions.PushFalse
+                        || opcode == AVM2Instructions.Swap || instruction.definition instanceof PopIns)) {
+                    return false;
+                }
+            } else if (opcode == AVM2Instructions.PushScope || opcode == AVM2Instructions.PushWith || opcode == AVM2Instructions.PopScope
+                    || (instruction.isBranch() || instruction.isJump())
+                    && Collections.min(instruction.getBranches(getGraphCode())) <= scopePush) {
+                return false;
+            }
+        }
+        return scopePush >= 0;
     }
 
     /**
@@ -892,7 +991,10 @@ public class AVM2Graph extends Graph {
         for (GraphPart head : g.heads) {
             populateParts(head, allParts);
         }
-        return g.translate(localData, staticOperation, path);
+        List<GraphTargetItem> commands = g.translate(localData, staticOperation, path);
+        g.resolveStackTemporaries(commands, localData, name -> localRegNames.containsValue(name)
+                || abc.constants.getStringId(name, false) > 0);
+        return commands;
     }
 
     /**
@@ -2642,155 +2744,173 @@ public class AVM2Graph extends Graph {
 
                             }
                         }
-                    } else if (!w.commands.isEmpty()) {
-                        GraphTargetItem firstValue = w.commands.get(0) instanceof SetTypeAVM2Item
-                                ? ((SetTypeAVM2Item) w.commands.get(0)).getValue().getNotCoerced() : null;
-                        // Only a direct enumeration assignment can be removed.
-                        // A nested nextvalue/nextname still needs the rest of
-                        // its expression and any assignments around it.
-                        if (firstValue instanceof NextValueAVM2Item || firstValue instanceof NextNameAVM2Item) {
-                            SetTypeAVM2Item sti = (SetTypeAVM2Item) w.commands.remove(0);
-                            GraphTargetItem gti = sti.getValue().getNotCoerced();
-                            GraphTargetItem varName = sti.getObject();
-                            GraphTargetItem collection = hn.obj;
-
-                            if (hn.obj instanceof LocalRegAVM2Item) {
-                                int objRegIndex = ((LocalRegAVM2Item) hn.obj).regIndex;
-                                for (int i = output.size() - 2 /*last is loop*/; i >= 0; i--) {
-                                    if (output.get(i) instanceof SetLocalAVM2Item) {
-                                        SetLocalAVM2Item setLocal = (SetLocalAVM2Item) output.get(i);
-                                        if (setLocal.regIndex == objRegIndex) {
-                                            int setLocalIp = aLocalData.code.adr2pos(setLocal.getSrc().getAddress());
-                                            Set<Integer> objUsages = new HashSet<>(aLocalData.getSetLocalUsages(setLocalIp));
-                                            int hnUsageIp = aLocalData.code.adr2pos(hn.getSrc().getAddress());
-                                            objUsages.remove(hnUsageIp);
-
-                                            if (gti instanceof NextValueAVM2Item) {
-                                                NextValueAVM2Item nextVal = (NextValueAVM2Item) gti;
-                                                if (nextVal.obj instanceof LocalRegAVM2Item) {
-                                                    LocalRegAVM2Item nextValObjReg = (LocalRegAVM2Item) nextVal.obj;
-                                                    if (nextValObjReg.regIndex == objRegIndex) {
-                                                        int nextValUsage = aLocalData.code.adr2pos(nextValObjReg.getSrc().getAddress());
-                                                        objUsages.remove(nextValUsage);
-                                                    }
-                                                }
-                                            }
-                                            if (gti instanceof NextNameAVM2Item) {
-                                                NextNameAVM2Item nextName = (NextNameAVM2Item) gti;
-                                                if (nextName.obj instanceof LocalRegAVM2Item) {
-                                                    LocalRegAVM2Item nextValObjReg = (LocalRegAVM2Item) nextName.obj;
-                                                    if (nextValObjReg.regIndex == objRegIndex) {
-                                                        int nextNameUsage = aLocalData.code.adr2pos(nextValObjReg.getSrc().getAddress());
-                                                        objUsages.remove(nextNameUsage);
-                                                    }
-                                                }
-                                            }
-                                            if (objUsages.isEmpty()) {
-                                                output.remove(i);
-                                                collection = setLocal.value;
-                                            }
-                                        }
-                                    } else {
-                                        break;
-                                    }
-                                }
-                            }
-
-                            if (hn.index instanceof LocalRegAVM2Item) {
-                                int indexRegIndex = ((LocalRegAVM2Item) hn.index).regIndex;
-                                for (int i = output.size() - 2 /*last is loop*/; i >= 0; i--) {
-                                    if (output.get(i) instanceof SetLocalAVM2Item) {
-                                        SetLocalAVM2Item setLocal = (SetLocalAVM2Item) output.get(i);
-                                        if (setLocal.regIndex == indexRegIndex) {
-                                            int setLocalIp = aLocalData.code.adr2pos(setLocal.getSrc().getAddress());
-                                            Set<Integer> objUsages = new HashSet<>(aLocalData.getSetLocalUsages(setLocalIp));
-                                            int hnUsageIp = aLocalData.code.adr2pos(hn.getSrc().getAddress());
-                                            objUsages.remove(hnUsageIp);
-
-                                            if (gti instanceof NextValueAVM2Item) {
-                                                NextValueAVM2Item nextVal = (NextValueAVM2Item) gti;
-                                                if (nextVal.index instanceof LocalRegAVM2Item) {
-                                                    LocalRegAVM2Item nextValIndexReg = (LocalRegAVM2Item) nextVal.index;
-                                                    if (nextValIndexReg.regIndex == indexRegIndex) {
-                                                        int nextValUsage = aLocalData.code.adr2pos(nextValIndexReg.getSrc().getAddress());
-                                                        objUsages.remove(nextValUsage);
-                                                    }
-                                                }
-                                            }
-                                            if (gti instanceof NextNameAVM2Item) {
-                                                NextNameAVM2Item nextName = (NextNameAVM2Item) gti;
-                                                if (nextName.index instanceof LocalRegAVM2Item) {
-                                                    LocalRegAVM2Item nextValIndexReg = (LocalRegAVM2Item) nextName.index;
-                                                    if (nextValIndexReg.regIndex == indexRegIndex) {
-                                                        int nextNameUsage = aLocalData.code.adr2pos(nextValIndexReg.getSrc().getAddress());
-                                                        objUsages.remove(nextNameUsage);
-                                                    }
-                                                }
-                                            }
-                                            if (objUsages.isEmpty()) {
-                                                output.remove(i);
-                                            }
-                                        }
-                                    } else {
-                                        break;
-                                    }
-                                }
-                            }
-
-                            if (gti instanceof NextValueAVM2Item) {
-                                return new ForEachInAVM2Item(w.getSrc(), w.getLineStartItem(), w.loop, new InAVM2Item(hn.getInstruction(), hn.getLineStartIns(), varName, collection), w.commands);
-                            } else if (gti instanceof NextNameAVM2Item) {
-                                return new ForInAVM2Item(w.getSrc(), w.getLineStartItem(), w.loop, new InAVM2Item(hn.getInstruction(), hn.getLineStartIns(), varName, collection), w.commands);
-                            }
-                        } else {
-                            GraphTargetItem first = w.commands.get(0);
-                            Reference<Integer> kindRef = new Reference<>(0);
-                            first.visitRecursively(new AbstractGraphTargetVisitor() {
-                                private boolean handled = false;
-
-                                @Override
-                                public boolean visit(GraphTargetItem item) {
-                                    if (handled) {
-                                        return false;
-                                    }
-                                    if ((item instanceof NextNameAVM2Item) || (item instanceof NextValueAVM2Item)) {
-                                        GraphTargetItem obj = item instanceof NextValueAVM2Item
-                                                ? ((NextValueAVM2Item) item).obj : ((NextNameAVM2Item) item).obj;
-                                        GraphTargetItem index = item instanceof NextValueAVM2Item
-                                                ? ((NextValueAVM2Item) item).index : ((NextNameAVM2Item) item).index;
-                                        if (!Objects.equals(obj, hn.obj) || !Objects.equals(index, hn.index)) {
-                                            return false;
-                                        }
-                                        handled = true;
-                                        if (item instanceof NextValueAVM2Item) {
-                                            NextValueAVM2Item nv = (NextValueAVM2Item) item;
-                                            nv.localReg = hn.index;
-                                            kindRef.setVal(1);
-                                        }
-                                        if (item instanceof NextNameAVM2Item) {
-                                            NextNameAVM2Item nn = (NextNameAVM2Item) item;
-                                            nn.localReg = hn.index;
-                                            kindRef.setVal(2);
-                                        }
-                                        return false;
-                                    }
-                                    return true;
-                                }
-                            });
-
-                            if (kindRef.getVal() == 1) {
-                                return new ForEachInAVM2Item(w.getSrc(), w.getLineStartItem(), w.loop, new InAVM2Item(hn.getInstruction(), hn.getLineStartIns(), hn.index, hn.obj), w.commands);
-                            }
-                            if (kindRef.getVal() == 2) {
-                                return new ForInAVM2Item(w.getSrc(), w.getLineStartItem(), w.loop, new InAVM2Item(hn.getInstruction(), hn.getLineStartIns(), hn.index, hn.obj), w.commands);
-                            }
-                        }
-
+                    } else {
+                        return checkEnumerationLoop(output, new Reference<>(output.size() - 1), w, hn, aLocalData::getSetLocalUsages);
                     }
                 }
             }
         }
         return loopItem;
+    }
+
+    /** Recognizes ordinary enumerations both during graph translation and after loop cleanup. */
+    private GraphTargetItem checkEnumerationLoop(List<GraphTargetItem> output, Reference<Integer> loopIndex, WhileItem w, HasNextAVM2Item hn,
+            IntFunction<Set<Integer>> getUsages) {
+        if (!w.commands.isEmpty()) {
+            GraphTargetItem firstValue = w.commands.get(0) instanceof SetTypeAVM2Item
+                    ? ((SetTypeAVM2Item) w.commands.get(0)).getValue().getNotCoerced() : null;
+            // Only a direct enumeration assignment can be removed.
+            // A nested nextvalue/nextname still needs the rest of
+            // its expression and any assignments around it.
+            if (firstValue instanceof NextValueAVM2Item || firstValue instanceof NextNameAVM2Item) {
+                GraphTargetItem nextObject = firstValue instanceof NextValueAVM2Item
+                        ? ((NextValueAVM2Item) firstValue).obj : ((NextNameAVM2Item) firstValue).obj;
+                GraphTargetItem nextIndex = firstValue instanceof NextValueAVM2Item
+                        ? ((NextValueAVM2Item) firstValue).index : ((NextNameAVM2Item) firstValue).index;
+                if (!Objects.equals(nextObject, hn.obj) || !Objects.equals(nextIndex, hn.index)) {
+                    return w;
+                }
+                SetTypeAVM2Item sti = (SetTypeAVM2Item) w.commands.remove(0);
+                GraphTargetItem gti = sti.getValue().getNotCoerced();
+                GraphTargetItem varName = sti.getObject();
+                GraphTargetItem collection = hn.obj;
+
+                if (hn.obj instanceof LocalRegAVM2Item) {
+                    int objRegIndex = ((LocalRegAVM2Item) hn.obj).regIndex;
+                    for (int i = loopIndex.getVal() - 1; i >= 0; i--) {
+                        if (output.get(i) instanceof SetLocalAVM2Item) {
+                            SetLocalAVM2Item setLocal = (SetLocalAVM2Item) output.get(i);
+                            if (setLocal.regIndex == objRegIndex) {
+                                int setLocalIp = avm2code.adr2pos(setLocal.getSrc().getAddress());
+                                Set<Integer> objUsages = new HashSet<>(getUsages.apply(setLocalIp));
+                                int hnUsageIp = avm2code.adr2pos(hn.getSrc().getAddress());
+                                objUsages.remove(hnUsageIp);
+
+                                if (gti instanceof NextValueAVM2Item) {
+                                    NextValueAVM2Item nextVal = (NextValueAVM2Item) gti;
+                                    if (nextVal.obj instanceof LocalRegAVM2Item) {
+                                        LocalRegAVM2Item nextValObjReg = (LocalRegAVM2Item) nextVal.obj;
+                                        if (nextValObjReg.regIndex == objRegIndex) {
+                                            int nextValUsage = avm2code.adr2pos(nextValObjReg.getSrc().getAddress());
+                                            objUsages.remove(nextValUsage);
+                                        }
+                                    }
+                                }
+                                if (gti instanceof NextNameAVM2Item) {
+                                    NextNameAVM2Item nextName = (NextNameAVM2Item) gti;
+                                    if (nextName.obj instanceof LocalRegAVM2Item) {
+                                        LocalRegAVM2Item nextValObjReg = (LocalRegAVM2Item) nextName.obj;
+                                        if (nextValObjReg.regIndex == objRegIndex) {
+                                            int nextNameUsage = avm2code.adr2pos(nextValObjReg.getSrc().getAddress());
+                                            objUsages.remove(nextNameUsage);
+                                        }
+                                    }
+                                }
+                                if (objUsages.isEmpty()) {
+                                    output.remove(i);
+                                    loopIndex.setVal(loopIndex.getVal() - 1);
+                                    collection = setLocal.value;
+                                }
+                            }
+                        } else {
+                            break;
+                        }
+                    }
+                }
+
+                if (hn.index instanceof LocalRegAVM2Item) {
+                    int indexRegIndex = ((LocalRegAVM2Item) hn.index).regIndex;
+                    for (int i = loopIndex.getVal() - 1; i >= 0; i--) {
+                        if (output.get(i) instanceof SetLocalAVM2Item) {
+                            SetLocalAVM2Item setLocal = (SetLocalAVM2Item) output.get(i);
+                            if (setLocal.regIndex == indexRegIndex) {
+                                int setLocalIp = avm2code.adr2pos(setLocal.getSrc().getAddress());
+                                Set<Integer> objUsages = new HashSet<>(getUsages.apply(setLocalIp));
+                                int hnUsageIp = avm2code.adr2pos(hn.getSrc().getAddress());
+                                objUsages.remove(hnUsageIp);
+
+                                if (gti instanceof NextValueAVM2Item) {
+                                    NextValueAVM2Item nextVal = (NextValueAVM2Item) gti;
+                                    if (nextVal.index instanceof LocalRegAVM2Item) {
+                                        LocalRegAVM2Item nextValIndexReg = (LocalRegAVM2Item) nextVal.index;
+                                        if (nextValIndexReg.regIndex == indexRegIndex) {
+                                            int nextValUsage = avm2code.adr2pos(nextValIndexReg.getSrc().getAddress());
+                                            objUsages.remove(nextValUsage);
+                                        }
+                                    }
+                                }
+                                if (gti instanceof NextNameAVM2Item) {
+                                    NextNameAVM2Item nextName = (NextNameAVM2Item) gti;
+                                    if (nextName.index instanceof LocalRegAVM2Item) {
+                                        LocalRegAVM2Item nextValIndexReg = (LocalRegAVM2Item) nextName.index;
+                                        if (nextValIndexReg.regIndex == indexRegIndex) {
+                                            int nextNameUsage = avm2code.adr2pos(nextValIndexReg.getSrc().getAddress());
+                                            objUsages.remove(nextNameUsage);
+                                        }
+                                    }
+                                }
+                                if (objUsages.isEmpty()) {
+                                    output.remove(i);
+                                    loopIndex.setVal(loopIndex.getVal() - 1);
+                                }
+                            }
+                        } else {
+                            break;
+                        }
+                    }
+                }
+
+                if (gti instanceof NextValueAVM2Item) {
+                    return new ForEachInAVM2Item(w.getSrc(), w.getLineStartItem(), w.loop, new InAVM2Item(hn.getInstruction(), hn.getLineStartIns(), varName, collection), w.commands);
+                } else if (gti instanceof NextNameAVM2Item) {
+                    return new ForInAVM2Item(w.getSrc(), w.getLineStartItem(), w.loop, new InAVM2Item(hn.getInstruction(), hn.getLineStartIns(), varName, collection), w.commands);
+                }
+            } else {
+                GraphTargetItem first = w.commands.get(0);
+                Reference<Integer> kindRef = new Reference<>(0);
+                first.visitRecursively(new AbstractGraphTargetVisitor() {
+                    private boolean handled = false;
+
+                    @Override
+                    public boolean visit(GraphTargetItem item) {
+                        if (handled) {
+                            return false;
+                        }
+                        if ((item instanceof NextNameAVM2Item) || (item instanceof NextValueAVM2Item)) {
+                            GraphTargetItem obj = item instanceof NextValueAVM2Item
+                                    ? ((NextValueAVM2Item) item).obj : ((NextNameAVM2Item) item).obj;
+                            GraphTargetItem index = item instanceof NextValueAVM2Item
+                                    ? ((NextValueAVM2Item) item).index : ((NextNameAVM2Item) item).index;
+                            if (!Objects.equals(obj, hn.obj) || !Objects.equals(index, hn.index)) {
+                                return false;
+                            }
+                            handled = true;
+                            if (item instanceof NextValueAVM2Item) {
+                                NextValueAVM2Item nv = (NextValueAVM2Item) item;
+                                nv.localReg = hn.index;
+                                kindRef.setVal(1);
+                            }
+                            if (item instanceof NextNameAVM2Item) {
+                                NextNameAVM2Item nn = (NextNameAVM2Item) item;
+                                nn.localReg = hn.index;
+                                kindRef.setVal(2);
+                            }
+                            return false;
+                        }
+                        return true;
+                    }
+                });
+
+                if (kindRef.getVal() == 1) {
+                    return new ForEachInAVM2Item(w.getSrc(), w.getLineStartItem(), w.loop, new InAVM2Item(hn.getInstruction(), hn.getLineStartIns(), hn.index, hn.obj), w.commands);
+                }
+                if (kindRef.getVal() == 2) {
+                    return new ForInAVM2Item(w.getSrc(), w.getLineStartItem(), w.loop, new InAVM2Item(hn.getInstruction(), hn.getLineStartIns(), hn.index, hn.obj), w.commands);
+                }
+            }
+
+        }
+        return w;
     }
 
     /**
@@ -2859,6 +2979,10 @@ public class AVM2Graph extends Graph {
      */
     @Override
     protected List<GraphTargetItem> getPrintedChildren(GraphTargetItem item) {
+        if (item instanceof SetLocalAVM2Item && ((SetLocalAVM2Item) item).hideValue) {
+            // This occurrence only reads the local; the assignment evaluates the value separately.
+            return Collections.emptyList();
+        }
         if (item instanceof SetTypeAVM2Item) {
             SetTypeAVM2Item setType = (SetTypeAVM2Item) item;
             if (setType.getCompoundValue() != null) {
@@ -2924,6 +3048,27 @@ public class AVM2Graph extends Graph {
     protected void finalProcess(GraphTargetItem parent, List<GraphTargetItem> list, int level, FinalProcessLocalData localData, String path) throws InterruptedException {
         if (doNotProcessIfs) {
             return;
+        }
+
+        // Propagating switch breaks can expose an enumeration condition only
+        // after checkLoop has already seen a while(true) with a nested test.
+        for (int i = 0; i < list.size(); i++) {
+            if (!(list.get(i) instanceof WhileItem)) {
+                continue;
+            }
+            WhileItem loop = (WhileItem) list.get(i);
+            if (loop.expression.size() != 1 || !(loop.expression.get(0) instanceof HasNextAVM2Item)) {
+                continue;
+            }
+            HasNextAVM2Item hasNext = (HasNextAVM2Item) loop.expression.get(0);
+            if (hasNext.obj == null || hasNext.obj.getNotCoerced().getThroughRegister().getNotCoerced() instanceof FilteredCheckAVM2Item) {
+                continue;
+            }
+            Reference<Integer> loopIndex = new Reference<>(i);
+            GraphTargetItem replacement = checkEnumerationLoop(list, loopIndex, loop, hasNext,
+                    ((AVM2FinalProcessLocalData) localData)::getSetLocalUsages);
+            i = loopIndex.getVal();
+            list.set(i, replacement);
         }
 
         loopi:

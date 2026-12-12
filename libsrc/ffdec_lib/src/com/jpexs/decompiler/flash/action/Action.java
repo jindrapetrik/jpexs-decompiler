@@ -113,6 +113,9 @@ public abstract class Action implements GraphSourceItem {
      */
     private static final int INFORM_LISTENER_RESOLUTION = 1000;
 
+    /** Maximum argument count for which missing operands may be expanded. */
+    protected static final int MAX_UNKNOWN_ARGUMENTS = 65536;
+
     /**
      * Whether this action is ignored
      */
@@ -907,6 +910,24 @@ public abstract class Action implements GraphSourceItem {
     }
 
     /**
+     * Pops an initializer operand without expanding an enormous missing stack.
+     * Large literals remain supported when their operands are actually present.
+     *
+     * @param stack Translation stack
+     * @param argumentCount Number of initializer arguments
+     * @return Operand
+     */
+    protected GraphTargetItem popInitializerArgument(TranslateStack stack, long argumentCount) {
+        int emptyPops = stack.emptyPopCount;
+        GraphTargetItem result = stack.pop();
+        if (argumentCount > MAX_UNKNOWN_ARGUMENTS && stack.emptyPopCount != emptyPops) {
+            throw new TranslateException("Missing stack operands for " + getClass().getSimpleName()
+                    + " with " + argumentCount + " arguments");
+        }
+        return result;
+    }
+
+    /**
      * Converts action index to address in the specified list of actions.
      *
      * @param actions List of actions
@@ -1409,12 +1430,21 @@ public abstract class Action implements GraphSourceItem {
                                 }
                             }
                         }
-                        int startIp = adr2ip(actions, endAddr);
+                        // Nested function bodies may overlap the end of their
+                        // enclosing function. Resolve their own range against
+                        // the complete script without extending the parent.
+                        List<Action> completeActions = graph.getGraphCode().getCompleteActions();
+                        int startIp = adr2ip(completeActions, endAddr);
+                        int endIp = adr2ip(completeActions, endAddr + size);
+                        if (startIp < 0 || endIp < startIp) {
+                            throw new TranslateException("Invalid action container range " + endAddr + "-" + (endAddr + size));
+                        }
+                        List<Action> containerActions = completeActions.subList(0, endIp);
                         try {                            
-                            out = ActionGraph.translateViaGraph(usedDeobfuscations, graph.doesNeedUninitializedClassFieldsDetection(), graph.getUninitializedClassTraits(), null, insideDoInitAction, true, regNames, variables2, functions, actions.subList(0, adr2ip(actions, endAddr + size)), version, staticOperation, path + (cntName == null ? "" : "/" + cntName), charset, startIp, registerUsage);
+                            out = ActionGraph.translateViaGraph(usedDeobfuscations, graph.doesNeedUninitializedClassFieldsDetection(), graph.getUninitializedClassTraits(), null, insideDoInitAction, true, regNames, variables2, functions, containerActions, version, staticOperation, path + (cntName == null ? "" : "/" + cntName), charset, startIp, registerUsage, completeActions);
                         } catch (SecondPassException spe) {
                             variables2 = prepareVariables(cnt, variables);
-                            out = ActionGraph.translateViaGraph(usedDeobfuscations, graph.doesNeedUninitializedClassFieldsDetection(), graph.getUninitializedClassTraits(), spe.getData(), insideDoInitAction, true, regNames, variables2, functions, actions.subList(0, adr2ip(actions, endAddr + size)), version, staticOperation, path + (cntName == null ? "" : "/" + cntName), charset, startIp, registerUsage);
+                            out = ActionGraph.translateViaGraph(usedDeobfuscations, graph.doesNeedUninitializedClassFieldsDetection(), graph.getUninitializedClassTraits(), spe.getData(), insideDoInitAction, true, regNames, variables2, functions, containerActions, version, staticOperation, path + (cntName == null ? "" : "/" + cntName), charset, startIp, registerUsage, completeActions);
                         }
                     } catch (OutOfMemoryError | TranslateException | StackOverflowError ex) {
                         logger.log(Level.SEVERE, "Decompilation error in: " + path, ex);
@@ -1442,6 +1472,9 @@ public abstract class Action implements GraphSourceItem {
                 // Ending at their header is a normal part boundary, not a jump
                 // which should restart translation of the current loop.
                 if (ip == end && (action instanceof ActionDefineFunction || action instanceof ActionDefineFunction2)) {
+                    return;
+                }
+                if (endAddr >= ip2adr(actions, actions.size())) {
                     return;
                 }
                 ip = adr2ip(actions, endAddr);

@@ -16,12 +16,19 @@
  */
 package com.jpexs.decompiler.flash.abc.avm2.deobfuscation;
 
+import com.jpexs.decompiler.flash.SWF;
+import com.jpexs.decompiler.flash.abc.ABC;
 import com.jpexs.decompiler.flash.abc.avm2.AVM2Code;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instruction;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instructions;
 import com.jpexs.decompiler.flash.abc.types.ABCException;
 import com.jpexs.decompiler.flash.abc.types.MethodBody;
+import com.jpexs.decompiler.flash.abc.types.MethodInfo;
+import com.jpexs.decompiler.flash.abc.types.ValueKind;
 import com.jpexs.decompiler.flash.abc.types.traits.Traits;
+import com.jpexs.decompiler.flash.abc.avm2.parser.pcode.ASM3Parser;
+import com.jpexs.decompiler.flash.tags.DoABC2Tag;
+import java.io.StringReader;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import org.testng.annotations.DataProvider;
@@ -138,7 +145,10 @@ public class AVM2DeobfuscatorReplacementsTest {
         code.code.add(new AVM2Instruction(2, AVM2Instructions.SetLocal, new int[]{8}));
         code.code.add(new AVM2Instruction(4, AVM2Instructions.SetLocal, new int[]{9}));
         Assert.assertEquals(AVM2DeobfuscatorRegistersOld.getRepeatedlyAssignedRegisters(body), java.util.Collections.singleton(8));
-        int[] unsafe = {AVM2Instructions.IfTrue, AVM2Instructions.Jump, AVM2Instructions.LookupSwitch, AVM2Instructions.NewFunction};
+        code.code.add(new AVM2Instruction(6, AVM2Instructions.Jump, new int[]{-6}));
+        Assert.assertEquals(AVM2DeobfuscatorRegistersOld.getRepeatedlyAssignedRegisters(body), java.util.Collections.singleton(8));
+        code.code.remove(code.code.size() - 1);
+        int[] unsafe = {AVM2Instructions.IfTrue, AVM2Instructions.LookupSwitch, AVM2Instructions.NewFunction};
         for (int opcode : unsafe) {
             code.code.add(new AVM2Instruction(6, opcode, new int[]{0, 0, 0}));
             Assert.assertTrue(AVM2DeobfuscatorRegistersOld.getRepeatedlyAssignedRegisters(body).isEmpty());
@@ -146,5 +156,44 @@ public class AVM2DeobfuscatorReplacementsTest {
         }
         body.exceptions = new ABCException[]{new ABCException()};
         Assert.assertTrue(AVM2DeobfuscatorRegistersOld.getRepeatedlyAssignedRegisters(body).isEmpty());
+    }
+
+    private static class CountingCode extends AVM2Code {
+
+        final int[] clones = {0};
+
+        @Override
+        public AVM2Code clone() {
+            clones[0]++;
+            return super.clone();
+        }
+    }
+
+    @Test
+    public void testJumpSeparatedRepeatedAssignmentsAvoidSpeculativeCopies() throws Exception {
+        SWF swf = new SWF();
+        ABC abc = new DoABC2Tag(swf).getABC();
+        MethodInfo info = new MethodInfo(new int[0], 0, 0, 0, new ValueKind[0], new int[0]);
+        abc.addMethodInfo(info);
+        MethodBody body = new MethodBody(abc, new Traits(), new byte[0], new ABCException[0]);
+        body.max_regs = 33;
+        body.max_stack = 1;
+        StringBuilder pcode = new StringBuilder("code\njump initialize\nassign:\n");
+        for (int reg = 1; reg < body.max_regs; reg++) {
+            pcode.append("getlocal0\nsetlocal ").append(reg).append('\n');
+        }
+        pcode.append("returnvoid\ninitialize:\n");
+        for (int reg = 1; reg < body.max_regs; reg++) {
+            pcode.append("pushnull\nsetlocal ").append(reg).append('\n');
+        }
+        pcode.append("jump assign\n");
+        CountingCode code = new CountingCode();
+        code.code.addAll(ASM3Parser.parse(abc, new StringReader(pcode.toString()), null, body, info).code);
+        body.setCode(code);
+        byte[] expected = body.getCodeBytes();
+
+        new AVM2DeobfuscatorRegistersOld().avm2CodeRemoveTraps("test", -1, false, 0, abc, null, 0, body);
+        Assert.assertEquals(body.getCodeBytes(), expected);
+        Assert.assertTrue(code.clones[0] <= 2, "Repeated writes must not cause a copy per register: " + code.clones[0]);
     }
 }

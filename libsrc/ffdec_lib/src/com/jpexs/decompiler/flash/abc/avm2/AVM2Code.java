@@ -248,6 +248,7 @@ import com.jpexs.decompiler.flash.abc.avm2.instructions.xml.EscXAttrIns;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.xml.EscXElemIns;
 import com.jpexs.decompiler.flash.abc.avm2.model.AVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.CoerceAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.ConstructPropAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.ConstructSuperAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.ConvertAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.DecLocalAVM2Item;
@@ -279,6 +280,7 @@ import com.jpexs.decompiler.flash.abc.avm2.model.SetTypeAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.StoreNewActivationAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.TraitSlotConstAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.UndefinedAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.UnparsedAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.clauses.AssignmentAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.clauses.DeclarationAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.clauses.ForEachInAVM2Item;
@@ -295,6 +297,7 @@ import com.jpexs.decompiler.flash.abc.types.MethodInfo;
 import com.jpexs.decompiler.flash.abc.types.Multiname;
 import com.jpexs.decompiler.flash.abc.types.Namespace;
 import com.jpexs.decompiler.flash.abc.types.traits.Trait;
+import com.jpexs.decompiler.flash.abc.types.traits.TraitClass;
 import com.jpexs.decompiler.flash.abc.types.traits.TraitSlotConst;
 import com.jpexs.decompiler.flash.abc.types.traits.Traits;
 import com.jpexs.decompiler.flash.configuration.Configuration;
@@ -348,6 +351,7 @@ import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.Stack;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -2776,7 +2780,7 @@ public class AVM2Code implements Cloneable {
         } catch (SecondPassException spe) {
             list = AVM2Graph.translateViaGraph(usedDeobfuscations, swfVersion, spe.getData(), callStack, abcIndex, path, this, abc, body, isStatic, scriptIndex, classIndex, localRegs, scopeStack, localRegNames, localRegTypes, fullyQualifiedNames, staticOperation, localRegAssignmentIps, thisHasDefaultToPrimitive);
         }
-        Set<GraphTargetItem> scriptLocalInitializers = initializerType == GraphTextWriter.TRAIT_SCRIPT_INITIALIZER
+        Set<GraphTargetItem> retainedScriptInitializers = initializerType == GraphTextWriter.TRAIT_SCRIPT_INITIALIZER
                 ? Collections.newSetFromMap(new IdentityHashMap<>()) : Collections.emptySet();
         if (initTraits != null) {
 
@@ -2787,6 +2791,22 @@ public class AVM2Code implements Cloneable {
                 }
             }
             initClassMultinames.put(-1, initTraits);
+            Map<GraphSourceItem, TraitClass> boundScriptClasses = new IdentityHashMap<>();
+            Set<TraitClass> blockedScriptClasses = Collections.newSetFromMap(new IdentityHashMap<>());
+            if (initializerType == GraphTextWriter.TRAIT_SCRIPT_INITIALIZER) {
+                // A binding may have been folded into the receiver of its first static write.
+                for (GraphTargetItem item : list) {
+                    GraphTargetItem candidate = getScriptClassValue(item);
+                    if (!(candidate instanceof InitPropertyAVM2Item)
+                            || !(((InitPropertyAVM2Item) candidate).object instanceof GlobalAVM2Item)) {
+                        candidate = getScriptClassValue(getScriptClassReceiver(item));
+                    }
+                    TraitClass binding = getNewlyBoundScriptClass(candidate, abc, initTraits, initTraitClasses, boundScriptClasses);
+                    if (binding != null && candidate instanceof InitPropertyAVM2Item) {
+                        boundScriptClasses.put(getScriptClassValue(candidate.value).getSrc(), binding);
+                    }
+                }
+            }
 
             // Activation slots (NEED_ACTIVATION) are method-local; values that
             // read them must not be promoted to field initializers.
@@ -2812,8 +2832,40 @@ public class AVM2Code implements Cloneable {
             loopi:
             for (int i = 0; i < list.size(); i++) {
                 GraphTargetItem ti = list.get(i);
+                if (initializerType == GraphTextWriter.TRAIT_SCRIPT_INITIALIZER) {
+                    TraitClass binding = getNewlyBoundScriptClass(ti, abc, initTraits, initTraitClasses, boundScriptClasses);
+                    if (binding != null && getScriptClassValue(ti) instanceof InitPropertyAVM2Item) {
+                        blockedScriptClasses.addAll(boundScriptClasses.values());
+                        blockedScriptClasses.remove(binding);
+                    } else {
+                        GraphTargetItem receiver = getScriptClassReceiver(ti);
+                        if (getNewlyBoundScriptClass(receiver, abc, initTraits, initTraitClasses, boundScriptClasses) == null) {
+                            // Do not move later writes ahead of intervening script commands.
+                            blockedScriptClasses.addAll(boundScriptClasses.values());
+                        }
+                    }
+                }
                 if (ti instanceof SetSlotAVM2Item) {
                     SetSlotAVM2Item ss = (SetSlotAVM2Item) ti;
+                    TraitClass slotClass = initializerType == GraphTextWriter.TRAIT_SCRIPT_INITIALIZER
+                            ? getNewlyBoundScriptClass(ss.slotObject, abc, initTraits, initTraitClasses, boundScriptClasses) : null;
+                    if (slotClass != null) {
+                        for (Trait t : abc.class_info.get(slotClass.class_info).static_traits.traits) {
+                            if (t instanceof TraitSlotConst && ((TraitSlotConst) t).slot_id == ss.slotIndex) {
+                                // Resolve slots on a class kept in a script-local register just like named writes.
+                                SetPropertyAVM2Item assignment = new SetPropertyAVM2Item(ss.getSrc(), ss.getLineStartItem(),
+                                        ss.slotObject, new FullMultinameAVM2Item(true, ss.getSrc(), ss.getLineStartItem(), t.name_index, null),
+                                        ss.value, ss.returnType(), TypeItem.UNBOUNDED, true);
+                                assignment.compoundOperator = ss.compoundOperator;
+                                ti = assignment;
+                                list.set(i, ti);
+                                break;
+                            }
+                        }
+                        if (ti == ss) {
+                            blockedScriptClasses.add(slotClass);
+                        }
+                    }
                     if ((ss.slotObject instanceof GlobalAVM2Item) && (initializerType == GraphTextWriter.TRAIT_SCRIPT_INITIALIZER)) {
                         for (Trait t : initTraits.traits) {
                             if (t instanceof TraitSlotConst) {
@@ -2842,20 +2894,21 @@ public class AVM2Code implements Cloneable {
                 for example using the assigned values only when it is referenced by const.
                  */
                 if ((ti instanceof InitPropertyAVM2Item) || (ti instanceof SetPropertyAVM2Item)) {
-                    int multinameIndex = 0;
-                    GraphTargetItem value = null;
-                    GraphTargetItem obj = null;
+                    FullMultinameAVM2Item property;
+                    GraphTargetItem obj;
                     if (ti instanceof InitPropertyAVM2Item) {
-                        multinameIndex = ((InitPropertyAVM2Item) ti).propertyName.multinameIndex;
-                        value = ((InitPropertyAVM2Item) ti).value;
+                        property = ((InitPropertyAVM2Item) ti).propertyName;
                         obj = ((InitPropertyAVM2Item) ti).object;
+                    } else {
+                        SetPropertyAVM2Item assignment = (SetPropertyAVM2Item) ti;
+                        if (!(assignment.propertyName instanceof FullMultinameAVM2Item)) {
+                            continue;
+                        }
+                        property = (FullMultinameAVM2Item) assignment.propertyName;
+                        obj = assignment.object;
                     }
-                    if (ti instanceof SetPropertyAVM2Item) {
-                        multinameIndex = ((FullMultinameAVM2Item) ((SetPropertyAVM2Item) ti).propertyName).multinameIndex;
-                        value = ((SetPropertyAVM2Item) ti).value;
-                        obj = ((SetPropertyAVM2Item) ti).object;
-                    }
-                    Multiname m = abc.constants.getMultiname(multinameIndex);
+                    GraphTargetItem value = ti.value;
+                    Multiname m = abc.constants.getMultiname(property.multinameIndex);
 
                     Multiname om = null;
                     if (obj instanceof GetPropertyAVM2Item) {
@@ -2864,6 +2917,28 @@ public class AVM2Code implements Cloneable {
                     if (obj instanceof GetLexAVM2Item) {
                         om = ((GetLexAVM2Item) obj).propertyName;
                     }
+                    TraitClass boundClass = initializerType == GraphTextWriter.TRAIT_SCRIPT_INITIALIZER
+                            ? getNewlyBoundScriptClass(obj, abc, initTraits, initTraitClasses, boundScriptClasses) : null;
+                    if (boundClass != null) {
+                        om = boundClass.getName(abc);
+                        // The class declaration represents its binding in the script.
+                        GraphTargetItem classReference = new GetLexAVM2Item(obj.getSrc(), obj.getLineStartItem(), om,
+                                abc, abc.constants, TypeItem.UNBOUNDED, TypeItem.UNBOUNDED, true, usedDeobfuscations);
+                        if (ti instanceof InitPropertyAVM2Item) {
+                            ((InitPropertyAVM2Item) ti).object = classReference;
+                        } else {
+                            ((SetPropertyAVM2Item) ti).object = classReference;
+                        }
+                        // The script write originally runs after the class initializer.
+                        if (blockedScriptClasses.contains(boundClass) || property.isRuntime()
+                                || ((SetTypeAVM2Item) ti).getCompoundOperator() != null
+                                || !isNewClassFieldInitializer(value, boundClass, abc)
+                                || !hasTrivialClassInitializer(abc, boundClass.class_info)) {
+                            blockedScriptClasses.add(boundClass);
+                            retainedScriptInitializers.add(ti);
+                            continue loopi;
+                        }
+                    }
 
                     for (int classMultiname : initClassMultinames.keySet()) {
                         Traits ts = initClassMultinames.get(classMultiname);
@@ -2871,7 +2946,7 @@ public class AVM2Code implements Cloneable {
                         for (int j = 0; j < ts.traits.size(); j++) {
                             Trait t = ts.traits.get(j);
                             Multiname tm = abc.constants.getMultiname(t.name_index);
-                            if (tm != null && tm.equals(m) && (classMultiname == -1 || Objects.equals(om, cm))) {
+                            if (tm != null && tm.equals(m) && (classMultiname == -1 ? boundClass == null : Objects.equals(om, cm))) {
                                 if ((t instanceof TraitSlotConst)) {
                                     //if (((TraitSlotConst) t).isConst() || initializerType == GraphTextWriter.TRAIT_CLASS_INITIALIZER || initializerType == GraphTextWriter.TRAIT_SCRIPT_INITIALIZER) 
                                     //{
@@ -2879,7 +2954,10 @@ public class AVM2Code implements Cloneable {
                                     if (value != null && !convertData.assignedValues.containsKey(tsc)) {
                                         if (classMultiname != -1 && (isMethodLocalItem(value)
                                                 || value.getAllSubItemsRecursively().stream().anyMatch(AVM2Code::isMethodLocalItem))) {
-                                            scriptLocalInitializers.add(ti);
+                                            if (boundClass != null) {
+                                                blockedScriptClasses.add(boundClass);
+                                            }
+                                            retainedScriptInitializers.add(ti);
                                             continue loopi;
                                         }
 
@@ -2940,7 +3018,7 @@ public class AVM2Code implements Cloneable {
                                         }
                                         AssignedValue av = new AssignedValue(classMultiname == -1 ? ti : null, value, initializerType, methodIndex);
                                         convertData.assignedValues.put(tsc, av);
-                                        if (!isStatic) {
+                                        if (!isStatic || boundClass != null) {
                                             list.remove(i);
                                             i--;
                                         }
@@ -2951,6 +3029,10 @@ public class AVM2Code implements Cloneable {
                                 }
                             }
                         }
+                    }
+                    if (boundClass != null) {
+                        blockedScriptClasses.add(boundClass);
+                        retainedScriptInitializers.add(ti);
                     }
                 } else if (!isStatic) {
                     // Locals before field inits (e.g. pushbyte 0 / setlocal) must not
@@ -3058,7 +3140,7 @@ public class AVM2Code implements Cloneable {
             if (initializerType == GraphTextWriter.TRAIT_SCRIPT_INITIALIZER) {
 
                 Set<Integer> usedScriptRegisters = new HashSet<>();
-                if (!scriptLocalInitializers.isEmpty()) {
+                if (!retainedScriptInitializers.isEmpty()) {
                     AbstractGraphTargetVisitor registerVisitor = new AbstractGraphTargetVisitor() {
                         @Override
                         public boolean visit(GraphTargetItem item) {
@@ -3166,7 +3248,7 @@ public class AVM2Code implements Cloneable {
             List<GraphTargetItem> newList = new ArrayList<>();
             for (GraphTargetItem ti : list) {
                 if (!(ti instanceof ReturnVoidAVM2Item)) {
-                    if (!(ti instanceof InitPropertyAVM2Item) || scriptLocalInitializers.contains(ti)) {
+                    if (!(ti instanceof InitPropertyAVM2Item) || retainedScriptInitializers.contains(ti)) {
                         newList.add(ti);
                     }
                 }
@@ -3302,6 +3384,95 @@ public class AVM2Code implements Cloneable {
             return true;
         }
         return multiName.name_index > 0 && uninitializedNameIndices.contains(multiName.name_index);
+    }
+
+    private static GraphTargetItem getScriptClassReceiver(GraphTargetItem item) {
+        return item instanceof SetSlotAVM2Item ? ((SetSlotAVM2Item) item).slotObject
+                : item instanceof SetPropertyAVM2Item ? ((SetPropertyAVM2Item) item).object
+                : item instanceof InitPropertyAVM2Item ? ((InitPropertyAVM2Item) item).object : null;
+    }
+
+    private static GraphTargetItem getScriptClassValue(GraphTargetItem value) {
+        if (value == null) {
+            return null;
+        }
+        value = value.getThroughRegister();
+        while (value instanceof SetLocalAVM2Item) {
+            value = value.value.getThroughRegister();
+        }
+        return value;
+    }
+
+    private static TraitClass getNewlyBoundScriptClass(GraphTargetItem receiver, ABC abc, Traits scriptTraits,
+            List<Integer> classes, Map<GraphSourceItem, TraitClass> boundClasses) {
+        receiver = getScriptClassValue(receiver);
+        if (receiver instanceof UnparsedAVM2Item) {
+            return boundClasses.get(receiver.getSrc());
+        }
+        if (!(receiver instanceof InitPropertyAVM2Item)) {
+            return null;
+        }
+        InitPropertyAVM2Item binding = (InitPropertyAVM2Item) receiver;
+        if (!(binding.object instanceof GlobalAVM2Item) || binding.propertyName.isRuntime()
+                || binding.compoundOperator != null) {
+            return null;
+        }
+        GraphTargetItem classValue = getScriptClassValue(binding.value);
+        if (!(classValue instanceof UnparsedAVM2Item) || !(classValue.getSrc() instanceof AVM2Instruction)) {
+            return null;
+        }
+        AVM2Instruction instruction = (AVM2Instruction) classValue.getSrc();
+        if (!(instruction.definition instanceof NewClassIns) || !classes.contains(instruction.operands[0])) {
+            return null;
+        }
+        int classIndex = instruction.operands[0];
+        Multiname name = abc.constants.getMultiname(binding.propertyName.multinameIndex);
+        if (name == null || name.kind != Multiname.QNAME || !name.equals(abc.instance_info.get(classIndex).getName(abc.constants))) {
+            return null;
+        }
+        for (Trait trait : scriptTraits.traits) {
+            if (trait instanceof TraitClass && !trait.deleted && ((TraitClass) trait).class_info == classIndex
+                    && name.equals(trait.getName(abc))) {
+                return (TraitClass) trait;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isNewClassFieldInitializer(GraphTargetItem value, TraitClass trait, ABC abc) {
+        if (value == null) {
+            return false;
+        }
+        if (value.isCompileTime() && !value.hasSideEffect()) {
+            return true;
+        }
+        // Haxe enum constants are constructed in the script after binding the class.
+        // They can be expressed as self-construction in the otherwise empty class initializer.
+        if (!(value instanceof ConstructPropAVM2Item)) {
+            return false;
+        }
+        ConstructPropAVM2Item construct = (ConstructPropAVM2Item) value;
+        if (!(construct.object instanceof FindPropertyAVM2Item)
+                || !(construct.propertyName instanceof FullMultinameAVM2Item)
+                || !(((FindPropertyAVM2Item) construct.object).propertyName instanceof FullMultinameAVM2Item)) {
+            return false;
+        }
+        FullMultinameAVM2Item property = (FullMultinameAVM2Item) construct.propertyName;
+        FullMultinameAVM2Item lookup = (FullMultinameAVM2Item) ((FindPropertyAVM2Item) construct.object).propertyName;
+        if (property.isRuntime() || lookup.isRuntime()
+                || !trait.getName(abc).equals(abc.constants.getMultiname(property.multinameIndex))
+                || !trait.getName(abc).equals(abc.constants.getMultiname(lookup.multinameIndex))) {
+            return false;
+        }
+        return construct.args.stream().allMatch(arg -> arg.isCompileTime() && !arg.hasSideEffect());
+    }
+
+    private static boolean hasTrivialClassInitializer(ABC abc, int classIndex) {
+        MethodBody initializer = abc.findBody(abc.class_info.get(classIndex).cinit_index);
+        return initializer != null && initializer.exceptions.length == 0 && initializer.getCode().code.stream().allMatch(ins ->
+                ins.definition instanceof ReturnVoidIns || ins.definition instanceof GetLocal0Ins || ins.definition instanceof PushScopeIns
+                || ins.definition instanceof DebugIns || ins.definition instanceof DebugLineIns || ins.definition instanceof DebugFileIns
+                || ins.definition instanceof NopIns || ins.definition instanceof LabelIns);
     }
 
     private static boolean isMethodLocalItem(GraphTargetItem item) {
@@ -4043,7 +4214,22 @@ public class AVM2Code implements Cloneable {
      * @throws InterruptedException On interrupt
      */
     public void removeIgnored(MethodBody body) throws InterruptedException {
-        if (removeIgnoredInBatch(body)) {
+        removeInstructions(AVM2Instruction::isIgnored, body);
+    }
+
+    /**
+     * Removes selected instructions without changing other ignored flags.
+     *
+     * @param instructions Instructions to remove
+     * @param body Method body
+     * @throws InterruptedException On interrupt
+     */
+    public void removeInstructions(Set<AVM2Instruction> instructions, MethodBody body) throws InterruptedException {
+        removeInstructions(instructions::contains, body);
+    }
+
+    private void removeInstructions(Predicate<AVM2Instruction> remove, MethodBody body) throws InterruptedException {
+        if (removeInstructionsInBatch(remove, body)) {
             return;
         }
         // Preserve the original offset handling for malformed instruction
@@ -4052,7 +4238,7 @@ public class AVM2Code implements Cloneable {
             if (CancellableWorker.isInterrupted()) {
                 throw new InterruptedException();
             }
-            if (code.get(i).isIgnored()) {
+            if (remove.test(code.get(i))) {
                 removeInstruction(i, body);
                 i--;
             }
@@ -4060,17 +4246,18 @@ public class AVM2Code implements Cloneable {
     }
 
     /**
-     * Removes ignored instructions with one offset update. Returns false without
+     * Removes selected instructions with one offset update. Returns false without
      * changing the code if its addresses require the individual-removal path.
      *
+     * @param remove Instructions to remove
      * @param body Method body
      * @return Whether the instructions were handled
      * @throws InterruptedException On interrupt
      */
-    private boolean removeIgnoredInBatch(MethodBody body) throws InterruptedException {
+    private boolean removeInstructionsInBatch(Predicate<AVM2Instruction> remove, MethodBody body) throws InterruptedException {
         boolean found = false;
         for (AVM2Instruction ins : code) {
-            if (ins.isIgnored()) {
+            if (remove.test(ins)) {
                 found = true;
                 break;
             }
@@ -4098,7 +4285,7 @@ public class AVM2Code implements Cloneable {
             addresses[i] = address;
             removedBefore[i] = removed;
             address += length;
-            if (ins.isIgnored()) {
+            if (remove.test(ins)) {
                 removed += length;
             }
         }
@@ -4108,6 +4295,9 @@ public class AVM2Code implements Cloneable {
         // Targets at a removed instruction map to the next surviving instruction.
         // Include the end of the code for exception ranges and trailing removals.
         for (AVM2Instruction ins : code) {
+            if (remove.test(ins)) {
+                continue;
+            }
             if (ins.definition instanceof IfTypeIns || ins.definition instanceof LookupSwitchIns) {
                 for (long target : ins.getOffsets()) {
                     if (Arrays.binarySearch(addresses, target) < 0) {
@@ -4140,10 +4330,15 @@ public class AVM2Code implements Cloneable {
 
             @Override
             public int updateOperandOffset(long insAddr, long targetAddress, int offset) {
+                // Targets of instructions that will disappear cannot affect
+                // the surviving code, and may not be instruction boundaries.
+                if (insAddr != -1 && remove.test(code.get(Arrays.binarySearch(addresses, insAddr)))) {
+                    return offset;
+                }
                 return offset + shift(insAddr) - shift(targetAddress);
             }
         }, body);
-        code.removeIf(AVM2Instruction::isIgnored);
+        code.removeIf(remove);
         return true;
     }
 

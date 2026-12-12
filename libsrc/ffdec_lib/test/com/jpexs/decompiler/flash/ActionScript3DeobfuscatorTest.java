@@ -411,6 +411,21 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
     }
 
     @Test
+    public void testSimplificationKeepsBranchOnLexicalProperty() throws Exception {
+        boolean originalSimplify = Configuration.simplifyExpressions.get();
+        Configuration.simplifyExpressions.set(true);
+        try {
+            String property = "QName(PackageNamespace(\"\"),\"enabled\")\n";
+            decompilePCode("findproperty " + property + "getproperty " + property
+                    + "iffalse done\n" + switchTrace("live") + "done: pushfalse\niftrue dead\nreturnvoid\n"
+                    + "dead: " + switchTrace("unreachable"),
+                    "         if(enabled)\n         {\n            trace(\"live\");\n         }\n");
+        } finally {
+            Configuration.simplifyExpressions.set(originalSimplify);
+        }
+    }
+
+    @Test
     public void testManyConstantRegisterBranches() throws Exception {
         StringBuilder pcode = new StringBuilder("pushfalse\npushtrue\nsetlocal 128\nsetlocal 129\n");
         StringBuilder expected = new StringBuilder();
@@ -501,6 +516,18 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
     @DataProvider(name = "stackCounterBranches")
     public Object[][] stackCounterBranches() {
         return new Object[][]{{"iffalse", ""}, {"iftrue", "not\n"}};
+    }
+
+    @Test(timeOut = 15000)
+    public void testLargeArrayWithDuplicatedConstantsKeepsEveryInstruction() throws Exception {
+        StringBuilder pcode = new StringBuilder();
+        int groups = 750;
+        for (int i = 0; i < groups; i++) {
+            pcode.append("pushshort ").append(i).append("\ndup\ndup\n");
+        }
+        pcode.append("newarray ").append(groups * 3).append("\nreturnvalue\n");
+        String result = recompilePCode(pcode.toString(), new AVM2DeobfuscatorSimpleOld());
+        Assert.assertEquals(result.replace("\r\n", "\n").trim(), "getlocal0\npushscope\n" + pcode.toString().trim());
     }
 
     @Test(dataProvider = "stackCounterBranches")
@@ -955,6 +982,51 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
     @DataProvider(name = "switchSharedExits")
     public Object[][] switchSharedExits() {
         return new Object[][]{{false, false}, {true, false}, {false, true}, {true, true}};
+    }
+
+    @DataProvider(name = "stateSwitchModes")
+    public Object[][] stateSwitchModes() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "stateSwitchModes")
+    public void testSwitchFallthroughDoesNotShareConditionalAssignmentWithOtherCases(boolean deobfuscate) throws Exception {
+        decompilePCode("jump dispatch\n"
+                + "first: getlocal1\niffalse firstChange\nreturnvoid\n"
+                + "firstChange: getlocal0\ngetlocal1\niffalse firstFalse\n"
+                + "pushbyte 2\njump firstJoin\nfirstFalse: pushbyte 3\n"
+                + "firstJoin: initproperty QName(PackageNamespace(\"\"),\"state\")\njump dispatch\n"
+                + "second: getlocal1\niffalse secondChange\nreturnvoid\n"
+                + "secondChange: getlocal0\ngetlocal1\niffalse secondFalse\n"
+                + "pushbyte 4\njump secondJoin\nsecondFalse: pushbyte 5\n"
+                + "secondJoin: initproperty QName(PackageNamespace(\"\"),\"state\")\njump dispatch\n"
+                + "done: returnvoid\n"
+                + "dispatch: getlocal0\ngetproperty QName(PackageNamespace(\"\"),\"state\")\n"
+                + "lookupswitch dispatch, [first, firstChange, second, secondChange, done]\n",
+                "         while(true)\n"
+                + "         {\n"
+                + "            switch(this.state)\n"
+                + "            {\n"
+                + "               case 0:\n"
+                + "                  if(param1)\n"
+                + "                  {\n"
+                + "                     return;\n"
+                + "                  }\n"
+                + "               case 1:\n"
+                + "                  this.state = param1 ? 2 : 3;\n"
+                + "                  break;\n"
+                + "               case 2:\n"
+                + "                  if(param1)\n"
+                + "                  {\n"
+                + "                     return;\n"
+                + "                  }\n"
+                + "               case 3:\n"
+                + "                  this.state = param1 ? 4 : 5;\n"
+                + "                  break;\n"
+                + "               case 4:\n"
+                + "                  return;\n"
+                + "            }\n"
+                + "         }\n", deobfuscate);
     }
 
     @DataProvider(name = "logicalSwitchCases")
@@ -2197,6 +2269,34 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
                 + "            return -1;\n         }\n         return 4 + param1;\n");
     }
 
+    @DataProvider(name = "switchFallthroughStates")
+    public Object[][] switchFallthroughStates() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "switchFallthroughStates")
+    public void testSwitchFallthroughStatesStayInsideLoop(boolean guarded) throws Exception {
+        String expected = "         while(true)\n         {\n            switch(param1)\n            {\n"
+                + "               case 0:\n                  if(!advance)\n                  {\n"
+                + "                     continue;\n                  }\n"
+                + "                  trace(\"route\");\n                  param1 = 1;\n               case 1:\n"
+                + (guarded
+                        ? "                  if(ready)\n                  {\n                     trace(\"first\");\n"
+                        + "                     param1 = 2;\n                     break;\n                  }\n"
+                        + "                  return 0;\n"
+                        : "                  trace(\"first\");\n                  param1 = 2;\n")
+                + "               case 2:\n                  break;\n               default:\n                  return -1;\n"
+                + "            }\n            trace(\"second\");\n            return 1;\n         }\n";
+        decompilePCodeWithLines("jump dispatch\nstep: getlex QName(PackageNamespace(\"\"),\"advance\")\n"
+                + "iffalse dispatch\n" + switchTrace("route") + "pushbyte 1\nsetlocal1\n"
+                + "first: " + (guarded ? "getlex QName(PackageNamespace(\"\"),\"ready\")\niffalse wait\n" : "")
+                + switchTrace("first") + "pushbyte 2\nsetlocal1\n"
+                + "second: " + switchTrace("second") + "pushbyte 1\nreturnvalue\n"
+                + (guarded ? "wait: pushbyte 0\nreturnvalue\n" : "")
+                + "fallback: pushbyte -1\nreturnvalue\n"
+                + "dispatch: getlocal1\nlookupswitch fallback, [step, first, second]\n", expected);
+    }
+
     @Test(dataProvider = "largeStringSwitchModes", timeOut = 30000)
     public void testLargeStringSwitchKeepsEveryMappingAndDefaultPosition(boolean deobfuscate) throws Exception {
         assertLargeStringSwitch(deobfuscate, 512);
@@ -2765,6 +2865,47 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
                 + "         }\n");
     }
 
+    @DataProvider(name = "enumerationCleanupModes")
+    public Object[][] enumerationCleanupModes() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "enumerationCleanupModes")
+    public void testEnumerationBreakJoinsAtCleanupBeforeOuterConditionalTail(boolean deobfuscate) throws Exception {
+        String pcode = "pushbyte 0\nsetlocal2\npushnull\ncoerce QName(PackageNamespace(\"\"),\"Object\")\nsetlocal3\n"
+                + "pushfalse\nsetlocal 4\njump outerTest\n"
+                + "outerBody: pushtrue\nsetlocal 4\npushbyte 0\nsetlocal 5\ngetlocal1\ncoerce_a\nsetlocal 6\njump enumTest\n"
+                + "enumBody: getlocal 6\ngetlocal 5\nnextvalue\ncoerce QName(PackageNamespace(\"\"),\"Object\")\nsetlocal3\n"
+                + "getlocal3\ngetproperty QName(PackageNamespace(\"\"),\"id\")\ngetlocal2\nifne enumTest\n"
+                + "pushfalse\nsetlocal 4\njump cleanup\n"
+                + "enumTest: hasnext2 6, 5\niftrue enumBody\nnop\n"
+                + "cleanup: kill 6\nkill 5\njump missing\n"
+                + "increment: inclocal_i 2\njump outerTest\n"
+                + "missing: getlocal 4\niffalse increment\nfindpropstrict QName(PackageNamespace(\"\"),\"trace\")\n"
+                + "getlocal2\ncallpropvoid QName(PackageNamespace(\"\"),\"trace\"), 1\njump increment\n"
+                + "outerTest: getlocal2\npushbyte 4\niflt outerBody\n";
+        decompilePCode(pcode, "         var _loc2_:int = 0;\n"
+                + "         var _loc3_:Object = null;\n"
+                + "         var _loc4_:Boolean = false;\n"
+                + "         while(_loc2_ < 4)\n"
+                + "         {\n"
+                + "            _loc4_ = true;\n"
+                + "            for each(_loc3_ in param1)\n"
+                + "            {\n"
+                + "               if(_loc3_.id == _loc2_)\n"
+                + "               {\n"
+                + "                  _loc4_ = false;\n"
+                + "                  break;\n"
+                + "               }\n"
+                + "            }\n"
+                + "            if(_loc4_)\n"
+                + "            {\n"
+                + "               trace(_loc2_);\n"
+                + "            }\n"
+                + "            _loc2_++;\n"
+                + "         }\n", deobfuscate);
+    }
+
     @DataProvider(name = "withLoopScopeDepths")
     public Object[][] withLoopScopeDepths() {
         return new Object[][]{{1, false}, {1, true}, {2, false}, {2, true}};
@@ -2842,6 +2983,17 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
     }
 
     @Test
+    public void testWildcardVectorElementProperty() throws Exception {
+        String result = recompileSource("package { public class Test {"
+                + "public static function test(items:Vector.<*>, index:int, key:String):* {"
+                + "return items[index][key]; } } }");
+        Assert.assertFalse(result.contains("Decompilation error"), result);
+        Assert.assertFalse(result.contains("\u00a7\u00a7"), result);
+        assertTrue(result.contains("items:Vector.<*>"), result);
+        assertTrue(result.contains("return items[index][key];"), result);
+    }
+
+    @Test
     public void testScriptInitializerImports() throws Exception {
         //top-level code after the package block, with no other trait outside
         //the package, lost the import of a name from another package
@@ -2897,5 +3049,100 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
         assertTrue(classSource.contains("public static var data:Array;"), res);
         assertTrue(classSource.contains("public static var literal:int = 42;"), res);
         assertTrue(scriptSource.contains("var _loc1_:Array = [7];\nTest.data = _loc1_;"), res);
+    }
+
+    @DataProvider
+    public Object[][] newlyBoundClassInitializers() {
+        return new Object[][]{{"", true}, {" = [1]", false}};
+    }
+
+    @Test(dataProvider = "newlyBoundClassInitializers")
+    public void testStaticFieldWriteOnNewlyBoundClass(String classInitializer, boolean promote) throws Exception {
+        String result = recompileSource("package { public class Test { public static var data:Array"
+                + classInitializer + "; } }",
+                "code\n"
+                + "getlocal0\npushscope\ngetglobalscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\npushscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\nnewclass 0\npopscope\n"
+                + "dup\nsetlocal1\ninitproperty QName(PackageNamespace(\"\"),\"Test\")\n"
+                + "getlocal1\nnewarray 0\nsetproperty QName(PackageNamespace(\"\"),\"data\")\nreturnvoid\n");
+        Assert.assertFalse(result.contains("§§newclass"), result);
+        if (promote) {
+            assertTrue(result.contains("public static var data:Array = [];"), result);
+            Assert.assertFalse(result.contains("Test.data ="), result);
+        } else {
+            assertTrue(result.contains("public static var data:Array = [1];"), result);
+            assertTrue(result.contains("Test.data = [];"), result);
+        }
+    }
+
+    @DataProvider
+    public Object[][] scriptLocalClassInitializers() {
+        return new Object[][]{{true, "", true}, {false, "", true}, {true, " = new Test(0)", false}};
+    }
+
+    @Test(dataProvider = "scriptLocalClassInitializers")
+    public void testStaticFieldWritesThroughClassRegister(boolean slots, String classInitializer, boolean promote) throws Exception {
+        String result = recompileSource("package { public class Test {"
+                + " public static var second:Test; public static var first:Test" + classInitializer + ";"
+                + " public static var names:Array; public var index:int;"
+                + " public function Test(value:int) { index = value; } } }",
+                "code\ngetlocal0\npushscope\ngetglobalscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\npushscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\nnewclass 0\npopscope\n"
+                + "dup\nsetlocal1\ninitproperty QName(PackageNamespace(\"\"),\"Test\")\n"
+                + "getlocal1\nfindpropstrict QName(PackageNamespace(\"\"),\"Test\")\npushbyte 1\n"
+                + "constructprop QName(PackageNamespace(\"\"),\"Test\"), 1\n"
+                + (slots ? "setslot 2\n" : "setproperty QName(PackageNamespace(\"\"),\"first\")\n")
+                + "getlocal1\nfindpropstrict QName(PackageNamespace(\"\"),\"Test\")\npushbyte 2\n"
+                + "constructprop QName(PackageNamespace(\"\"),\"Test\"), 1\n"
+                + (slots ? "setslot 1\n" : "initproperty QName(PackageNamespace(\"\"),\"second\")\n")
+                + "getlocal1\npushstring \"first\"\npushstring \"second\"\nnewarray 2\n"
+                + "setproperty QName(PackageNamespace(\"\"),\"names\")\nreturnvoid\n");
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertFalse(result.contains("_loc1_"), result);
+        if (promote) {
+            String first = "public static var first:Test = new Test(1);";
+            String second = "public static var second:Test = new Test(2);";
+            assertTrue(result.contains(first), result);
+            assertTrue(result.contains(second), result);
+            assertTrue(result.contains("public static var names:Array = [\"first\",\"second\"];"), result);
+            assertTrue(result.indexOf(first) < result.indexOf(second), result);
+            Assert.assertFalse(result.contains("Test.first ="), result);
+        } else {
+            assertTrue(result.contains("public static var first:Test = new Test(0);"), result);
+            assertTrue(result.contains("Test.first = new Test(1);"), result);
+            assertTrue(result.contains("Test.second = new Test(2);"), result);
+            assertTrue(result.contains("Test.names = [\"first\",\"second\"];"), result);
+        }
+    }
+
+    @DataProvider
+    public Object[][] scriptClassInitializerBarriers() {
+        return new Object[][]{{"findpropstrict QName(PackageNamespace(\"\"),\"trace\")\n"
+            + "pushstring \"before\"\ncallpropvoid QName(PackageNamespace(\"\"),\"trace\"), 1\n", "pushbyte 1\n"},
+            {"pushbyte 1\nsetlocal2\n", "getlocal2\n"}};
+    }
+
+    @Test(dataProvider = "scriptClassInitializerBarriers")
+    public void testStaticFieldWritesPreserveScriptOrder(String before, String argument) throws Exception {
+        String result = recompileSource("package { public class Test {"
+                + " public static var first:Test; public static var second:Test;"
+                + " public function Test(value:int) { trace(\"before\"); } } }",
+                "code\ngetlocal0\npushscope\ngetglobalscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\npushscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\nnewclass 0\npopscope\n"
+                + "dup\nsetlocal1\ninitproperty QName(PackageNamespace(\"\"),\"Test\")\n"
+                + before
+                + "getlocal1\nfindpropstrict QName(PackageNamespace(\"\"),\"Test\")\n" + argument
+                + "constructprop QName(PackageNamespace(\"\"),\"Test\"), 1\nsetslot 1\n"
+                + "getlocal1\nfindpropstrict QName(PackageNamespace(\"\"),\"Test\")\npushbyte 2\n"
+                + "constructprop QName(PackageNamespace(\"\"),\"Test\"), 1\nsetslot 2\nreturnvoid\n");
+        assertTrue(result.contains("public static var first:Test;"), result);
+        assertTrue(result.contains("public static var second:Test;"), result);
+        assertTrue(result.contains("Test.first = new Test("), result);
+        assertTrue(result.contains("Test.second = new Test(2);"), result);
+        Assert.assertFalse(result.contains("§§"), result);
+        assertTrue(result.indexOf("Test.first =") < result.indexOf("Test.second ="), result);
     }
 }
