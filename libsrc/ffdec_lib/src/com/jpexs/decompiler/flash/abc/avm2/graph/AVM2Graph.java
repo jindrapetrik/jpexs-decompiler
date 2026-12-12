@@ -24,6 +24,7 @@ import com.jpexs.decompiler.flash.abc.avm2.AVM2Code;
 import com.jpexs.decompiler.flash.abc.avm2.AVM2FinalProcessLocalData;
 import com.jpexs.decompiler.flash.abc.avm2.CodeStats;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instruction;
+import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instructions;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.InstructionDefinition;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.construction.NewCatchIns;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.debug.DebugFileIns;
@@ -93,7 +94,12 @@ import com.jpexs.decompiler.flash.abc.avm2.model.operations.StrictEqAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.operations.StrictNeqAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.parser.script.AbcIndexing;
 import com.jpexs.decompiler.flash.abc.types.ABCException;
+import com.jpexs.decompiler.flash.abc.types.InstanceInfo;
 import com.jpexs.decompiler.flash.abc.types.MethodBody;
+import com.jpexs.decompiler.flash.abc.types.Multiname;
+import com.jpexs.decompiler.flash.abc.types.traits.Trait;
+import com.jpexs.decompiler.flash.abc.types.traits.TraitMethodGetterSetter;
+import com.jpexs.decompiler.flash.abc.types.traits.TraitSlotConst;
 import com.jpexs.decompiler.graph.AbstractGraphTargetRecursiveVisitor;
 import com.jpexs.decompiler.graph.AbstractGraphTargetVisitor;
 import com.jpexs.decompiler.graph.Block;
@@ -180,6 +186,8 @@ public class AVM2Graph extends Graph {
      */
     private final MethodBody body;
     private final int swfVersion;
+    private final int instanceClassIndex;
+    private Boolean fixedThisScope;
 
     /**
      * ABC indexing
@@ -246,6 +254,96 @@ public class AVM2Graph extends Graph {
         this.body = body;
         this.swfVersion = swfVersion;
         this.abcIndex = abcIndex;
+        this.instanceClassIndex = isStatic ? -1 : classIndex;
+    }
+
+    @Override
+    protected boolean isStablePropertyLookup(GraphTargetItem value) {
+        if (!(value instanceof FindPropertyAVM2Item) || instanceClassIndex < 0 || instanceClassIndex >= abc.instance_info.size()) {
+            return false;
+        }
+        GraphTargetItem propertyName = ((FindPropertyAVM2Item) value).propertyName;
+        if (!(propertyName instanceof FullMultinameAVM2Item)) {
+            return false;
+        }
+        FullMultinameAVM2Item name = (FullMultinameAVM2Item) propertyName;
+        if (name.isRuntime() || name.multinameIndex <= 0 || name.multinameIndex >= abc.constants.getMultinameCount()) {
+            return false;
+        }
+        Multiname lookup = abc.constants.getMultiname(name.multinameIndex);
+        if (lookup == null || lookup.kind != Multiname.QNAME || lookup.name_index == 0 || lookup.namespace_index == 0) {
+            return false;
+        }
+
+        InstanceInfo instance = abc.instance_info.get(instanceClassIndex);
+        if (fixedThisScope == null) {
+            fixedThisScope = hasFixedThisScope(instance);
+        }
+        if (!fixedThisScope) {
+            return false;
+        }
+
+        // A declared slot belongs to the receiver even when a superclass declares it.
+        Set<InstanceInfo> visited = new HashSet<>();
+        ABC declaringAbc = abc;
+        while (visited.add(instance)) {
+            for (Trait trait : instance.instance_traits.traits) {
+                if (trait.deleted) {
+                    continue;
+                }
+                Multiname declared = trait.getName(declaringAbc);
+                if (declared != null && declared.kind == Multiname.QNAME
+                        && (declaringAbc == abc && declared.name_index == lookup.name_index && declared.namespace_index == lookup.namespace_index
+                        || lookup.hasSamePackageQName(abc.constants, declared, declaringAbc.constants))) {
+                    return trait instanceof TraitSlotConst;
+                }
+            }
+            if (instance.super_index <= 0 || instance.super_index >= declaringAbc.constants.getMultinameCount()) {
+                return false;
+            }
+            Multiname superclassName = declaringAbc.constants.getMultiname(instance.super_index);
+            AbcIndexing.ClassIndex superclass = AbcIndexing.findUniquePackageClass(declaringAbc, superclassName);
+            if (superclass == null) {
+                return false;
+            }
+            declaringAbc = superclass.abc;
+            instance = declaringAbc.instance_info.get(superclass.index);
+        }
+        return false;
+    }
+
+    private boolean hasFixedThisScope(InstanceInfo instance) {
+        // A nested function can carry the same class index but use a different local 0.
+        if (instance.instance_traits.traits.stream().noneMatch(trait -> trait instanceof TraitMethodGetterSetter
+                && ((TraitMethodGetterSetter) trait).method_info == body.method_info)) {
+            return false;
+        }
+        // The method pushes its receiver at entry and never changes the scope stack again.
+        boolean readThis = false;
+        int scopePush = -1;
+        for (int i = 0; i < avm2code.code.size(); i++) {
+            AVM2Instruction instruction = avm2code.code.get(i);
+            int opcode = instruction.definition.instructionCode;
+            if (opcode == AVM2Instructions.Debug || opcode == AVM2Instructions.DebugLine
+                    || opcode == AVM2Instructions.DebugFile || opcode == AVM2Instructions.Nop || opcode == AVM2Instructions.Label) {
+                continue;
+            }
+            if (scopePush < 0) {
+                if (readThis && opcode == AVM2Instructions.PushScope) {
+                    scopePush = i;
+                } else if (!readThis && opcode == AVM2Instructions.GetLocal0) {
+                    readThis = true;
+                } else if (readThis || !(opcode == AVM2Instructions.PushTrue || opcode == AVM2Instructions.PushFalse
+                        || opcode == AVM2Instructions.Swap || instruction.definition instanceof PopIns)) {
+                    return false;
+                }
+            } else if (opcode == AVM2Instructions.PushScope || opcode == AVM2Instructions.PushWith || opcode == AVM2Instructions.PopScope
+                    || (instruction.isBranch() || instruction.isJump())
+                    && Collections.min(instruction.getBranches(getGraphCode())) <= scopePush) {
+                return false;
+            }
+        }
+        return scopePush >= 0;
     }
 
     /**

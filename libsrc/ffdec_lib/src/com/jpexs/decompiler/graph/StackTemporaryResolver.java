@@ -16,9 +16,26 @@
  */
 package com.jpexs.decompiler.graph;
 
+import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instruction;
+import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instructions;
+import com.jpexs.decompiler.flash.abc.avm2.model.CallPropertyAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.ConvertAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.FindPropertyAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.FullMultinameAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.GetPropertyAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.InitPropertyAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.LocalRegAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.NullCoalesceAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.SetLocalAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.SetPropertyAVM2Item;
+import com.jpexs.decompiler.flash.action.model.DirectValueActionItem;
 import com.jpexs.decompiler.flash.action.model.FunctionActionItem;
+import com.jpexs.decompiler.flash.action.model.SetVariableActionItem;
+import com.jpexs.decompiler.flash.action.model.StoreRegisterActionItem;
+import com.jpexs.decompiler.flash.action.model.TraceActionItem;
 import com.jpexs.decompiler.flash.action.model.clauses.ClassActionItem;
 import com.jpexs.decompiler.flash.action.model.clauses.WithActionItem;
+import com.jpexs.decompiler.flash.action.swf4.RegisterNumber;
 import com.jpexs.decompiler.flash.ecma.Undefined;
 import com.jpexs.decompiler.graph.model.AndItem;
 import com.jpexs.decompiler.graph.model.BinaryOpItem;
@@ -26,12 +43,15 @@ import com.jpexs.decompiler.graph.model.BreakItem;
 import com.jpexs.decompiler.graph.model.ContinueItem;
 import com.jpexs.decompiler.graph.model.DefaultItem;
 import com.jpexs.decompiler.graph.model.DoWhileItem;
+import com.jpexs.decompiler.graph.model.DuplicateItem;
 import com.jpexs.decompiler.graph.model.DuplicateSourceItem;
 import com.jpexs.decompiler.graph.model.ExitItem;
 import com.jpexs.decompiler.graph.model.ForItem;
 import com.jpexs.decompiler.graph.model.GotoItem;
+import com.jpexs.decompiler.graph.model.HasTempIndex;
 import com.jpexs.decompiler.graph.model.IfItem;
 import com.jpexs.decompiler.graph.model.LoopItem;
+import com.jpexs.decompiler.graph.model.NotItem;
 import com.jpexs.decompiler.graph.model.OrItem;
 import com.jpexs.decompiler.graph.model.PopItem;
 import com.jpexs.decompiler.graph.model.PushItem;
@@ -57,8 +77,8 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 
 /**
- * Materializes operand stack values that still cross statements after graph
- * structuring. Each depth has one temporary shared by all incoming paths.
+ * Resolves operand stack values that still cross statements after graph
+ * structuring.
  */
 public final class StackTemporaryResolver {
 
@@ -70,6 +90,7 @@ public final class StackTemporaryResolver {
         final int index;
         final int rootIndex;
         final List<Step> next = new ArrayList<>();
+        StackValue stack;
         int depth = -1;
         boolean unsupported;
         boolean usedAsValue;
@@ -88,12 +109,61 @@ public final class StackTemporaryResolver {
         }
     }
 
+    private static final class StackValue {
+        final Step push;
+        final StackValue below;
+        final int slot;
+        StackValue representative = this;
+        boolean inlineBlocked;
+        PopItem inlineAt;
+
+        StackValue(Step push, StackValue below, int slot) {
+            this.push = push;
+            this.below = below;
+            this.slot = slot;
+        }
+
+        StackValue representative() {
+            StackValue current = this;
+            while (current.representative != current) {
+                current.representative = current.representative.representative;
+                current = current.representative;
+            }
+            return current;
+        }
+
+        void merge(StackValue other) {
+            StackValue first = representative();
+            StackValue second = other.representative();
+            if (first != second) {
+                second.representative = first;
+                first.inlineBlocked = true;
+            }
+        }
+    }
+
+    private static final class StackRead {
+        final Step step;
+        final StackValue source;
+        boolean usedAsValue;
+        boolean reused;
+
+        StackRead(Step step, StackValue source, boolean usedAsValue) {
+            this.step = step;
+            this.source = source;
+            this.usedAsValue = usedAsValue;
+        }
+
+        int slot() {
+            return source == null ? EMPTY_STACK : source.slot;
+        }
+    }
+
     private final Map<Long, Step> breaks = new HashMap<>();
     private final Map<Long, Step> continues = new HashMap<>();
-    private final Map<Step, Integer> pushes = new IdentityHashMap<>();
-    private final Map<PopItem, Integer> pops = new IdentityHashMap<>();
+    private final Map<Step, StackValue> pushes = new IdentityHashMap<>();
+    private final Map<PopItem, StackRead> pops = new IdentityHashMap<>();
     private final Set<Step> discards = Collections.newSetFromMap(new IdentityHashMap<>());
-    private final Set<Integer> readSlots = new HashSet<>();
     private final Graph graph;
 
     private StackTemporaryResolver(Graph graph) {
@@ -222,11 +292,12 @@ public final class StackTemporaryResolver {
 
     private boolean analyze(Step entry) {
         Deque<Step> pending = new ArrayDeque<>();
-        Map<GraphTargetItem, Integer> pushSlots = new IdentityHashMap<>();
+        Map<GraphTargetItem, StackValue> pushSources = new IdentityHashMap<>();
         entry.depth = 0;
         pending.add(entry);
         while (!pending.isEmpty()) {
             Step step = pending.remove();
+            StackValue stack = step.stack;
             int depth = step.depth;
             GraphTargetItem item = step.item;
             if (step.unsupported) {
@@ -248,28 +319,48 @@ public final class StackTemporaryResolver {
                 if (depth == 0 && !graph.useUndefinedOnStackUnderflow()) {
                     return false;
                 }
-                int slot = depth == 0 ? EMPTY_STACK : --depth;
-                Integer previous = pops.putIfAbsent(pop, slot);
-                if (previous != null && previous != slot) {
-                    return false;
+                StackRead read = new StackRead(step, stack, !discards.contains(step));
+                StackRead previous = pops.putIfAbsent(pop, read);
+                if (previous != null) {
+                    if (previous.slot() != read.slot()) {
+                        return false;
+                    }
+                    previous.reused = true;
+                    previous.usedAsValue |= read.usedAsValue;
+                    if (stack != null) {
+                        previous.source.merge(stack);
+                    }
                 }
-                if (slot != EMPTY_STACK && !discards.contains(step)) {
-                    readSlots.add(slot);
+                if (stack != null) {
+                    stack = stack.below;
+                    depth--;
                 }
             }
             if (item instanceof PushItem) {
-                Integer previous = pushSlots.putIfAbsent(item, depth);
-                if (previous != null && previous != depth) {
-                    return false;
+                stack = new StackValue(step, stack, depth++);
+                StackValue previous = pushSources.putIfAbsent(item, stack);
+                if (previous != null) {
+                    if (previous.slot != stack.slot) {
+                        return false;
+                    }
+                    previous.merge(stack);
                 }
-                pushes.put(step, depth++);
+                pushes.put(step, stack);
             }
             for (Step target : step.next) {
                 if (target.depth == -1) {
                     target.depth = depth;
+                    target.stack = stack;
                     pending.add(target);
-                } else if (target.depth != depth && target.item != null) {
-                    return false;
+                } else if (target.item != null) {
+                    if (target.depth != depth) {
+                        return false;
+                    }
+                    // Preserve ambiguity at a join even if the successor has
+                    // already been analyzed, for example on a loop back edge.
+                    for (StackValue left = target.stack, right = stack; left != right; left = left.below, right = right.below) {
+                        left.merge(right);
+                    }
                 }
             }
         }
@@ -336,7 +427,7 @@ public final class StackTemporaryResolver {
 
     private static boolean hasConditionalStackOperations(GraphTargetItem item) {
         // The left operand and the ternary condition always run.
-        if (item instanceof AndItem || item instanceof OrItem) {
+        if (item instanceof AndItem || item instanceof OrItem || item instanceof NullCoalesceAVM2Item) {
             return contains(((BinaryOpItem) item).rightSide, StackTemporaryResolver::isStackOperation);
         }
         if (item instanceof TernarOpItem) {
@@ -369,10 +460,29 @@ public final class StackTemporaryResolver {
 
     private void rewrite(GraphTargetDialect dialect, List<GraphTargetItem> commands, Reference<Integer> maxTempIndex,
             Predicate<String> nameInUse) {
+        Set<Integer> readSlots = new HashSet<>();
+        pops.forEach((pop, read) -> {
+            if (read.source == null) {
+                return;
+            }
+            StackValue source = read.source.representative();
+            if (!source.inlineBlocked && !read.reused && read.usedAsValue && source.inlineAt == null
+                    && canInlinePush(source.push, read.step, pop)) {
+                source.inlineAt = pop;
+            } else {
+                source.inlineBlocked = true;
+                source.inlineAt = null;
+            }
+        });
+        pops.forEach((pop, read) -> {
+            if (read.source != null && read.source.inlineAt == null && read.usedAsValue) {
+                readSlots.add(read.slot());
+            }
+        });
         Map<Integer, Step> firstPush = new TreeMap<>();
-        pushes.forEach((step, slot) -> {
-            if (readSlots.contains(slot)) {
-                firstPush.merge(slot, step, (a, b) -> a.rootIndex <= b.rootIndex ? a : b);
+        pushes.forEach((step, source) -> {
+            if (source.inlineAt == null && readSlots.contains(source.slot)) {
+                firstPush.merge(source.slot, step, (a, b) -> a.rootIndex <= b.rootIndex ? a : b);
             }
         });
         Map<Integer, Integer> tempIndices = new HashMap<>();
@@ -391,20 +501,25 @@ public final class StackTemporaryResolver {
                 declarations.computeIfAbsent(first.rootIndex, key -> new ArrayList<>()).add(declaration);
             }
         }
-        pops.forEach((pop, slot) -> {
-            if (slot == EMPTY_STACK) {
+        pops.forEach((pop, read) -> {
+            if (read.source == null) {
                 pop.resolvedValue = dialect.valToItem(Undefined.INSTANCE);
-            } else if (readSlots.contains(slot)) {
-                pop.resolvedValue = new TemporaryItem(dialect, pop.getSrc(), pop.getLineStartItem(), TypeItem.UNBOUNDED, tempIndices.get(slot));
+            } else if (read.source.inlineAt == pop) {
+                pop.resolvedValue = read.source.push.item.value;
+            } else if (readSlots.contains(read.slot())) {
+                pop.resolvedValue = new TemporaryItem(dialect, pop.getSrc(), pop.getLineStartItem(), TypeItem.UNBOUNDED, tempIndices.get(read.slot()));
             }
         });
         Map<List<GraphTargetItem>, Map<Integer, GraphTargetItem>> edits = new IdentityHashMap<>();
-        for (Map.Entry<Step, Integer> entry : pushes.entrySet()) {
+        for (Map.Entry<Step, StackValue> entry : pushes.entrySet()) {
             Step step = entry.getKey();
+            StackValue source = entry.getValue();
             PushItem push = (PushItem) step.item;
-            int slot = entry.getValue();
+            int slot = source.slot;
             GraphTargetItem replacement = push.value;
-            if (readSlots.contains(slot)) {
+            if (source.inlineAt != null) {
+                replacement = null;
+            } else if (readSlots.contains(slot)) {
                 SetTemporaryItem set = new SetTemporaryItem(dialect, push.getSrc(), push.getLineStartItem(), push.value,
                         tempIndices.get(slot), "push", 1);
                 set.declaration = step.commands == commands && firstPush.get(slot) == step;
@@ -431,5 +546,185 @@ public final class StackTemporaryResolver {
                 }
             }
         });
+    }
+
+    private boolean canInlinePush(Step push, Step read, PopItem pop) {
+        if (push.commands != read.commands || push.index >= read.index) {
+            return false;
+        }
+        GraphTargetItem value = push.item.value;
+        if (!(value instanceof SimpleValue) || !((SimpleValue) value).isSimpleValue()) {
+            return false;
+        }
+        if (isCachedRead(value)) {
+            int index = ((HasTempIndex) value).getTempIndex();
+            return push.commands.subList(push.index + 1, read.index + 1).stream()
+                    .noneMatch(command -> contains(command, item -> writesTemporary(item, index)));
+        }
+        if (value instanceof HasTempIndex) {
+            return false;
+        }
+        if (isConstantValue(value)) {
+            return true;
+        }
+        if (value.hasSideEffect()) {
+            return false;
+        }
+        int register = avm1RegisterRead(value);
+        boolean allowLocalReads = register >= 0 || value instanceof FindPropertyAVM2Item;
+        // A static lookup doesn't depend on local registers. If it throws,
+        // a handler in this method could observe the reordered writes.
+        boolean allowLocalWrites = isNonStrictStaticLookup(value) && graph.getExceptions().isEmpty();
+        if (allowLocalWrites && isAssignmentToLookedUpProperty(read.item, pop, (FindPropertyAVM2Item) value)
+                && graph.isStablePropertyLookup(value)) {
+            return true;
+        }
+        // A lookup can depend on the scope or run user code. Move it only
+        // past commands that reach the use without observable evaluation.
+        return hasInertOperands(read.item, pop, allowLocalReads)
+                && push.commands.subList(push.index + 1, read.index).stream()
+                        .allMatch(command -> canMovePast(command, register, allowLocalReads, allowLocalWrites));
+    }
+
+    private static boolean isNonStrictStaticLookup(GraphTargetItem value) {
+        if (!(value instanceof FindPropertyAVM2Item)) {
+            return false;
+        }
+        FindPropertyAVM2Item lookup = (FindPropertyAVM2Item) value;
+        AVM2Instruction instruction = lookup.getInstruction();
+        return instruction != null && instruction.definition.instructionCode == AVM2Instructions.FindProperty
+                && lookup.propertyName instanceof FullMultinameAVM2Item
+                && !((FullMultinameAVM2Item) lookup.propertyName).isRuntime();
+    }
+
+    private static boolean isAssignmentToLookedUpProperty(GraphTargetItem consumer, PopItem pop, FindPropertyAVM2Item lookup) {
+        GraphTargetItem name;
+        if (consumer instanceof SetPropertyAVM2Item) {
+            SetPropertyAVM2Item assignment = (SetPropertyAVM2Item) consumer;
+            if (assignment.object != pop || assignment.compoundOperator != null) {
+                return false;
+            }
+            name = assignment.propertyName;
+        } else if (consumer instanceof InitPropertyAVM2Item) {
+            InitPropertyAVM2Item assignment = (InitPropertyAVM2Item) consumer;
+            if (assignment.object != pop || assignment.compoundOperator != null) {
+                return false;
+            }
+            name = assignment.propertyName;
+        } else {
+            return false;
+        }
+        return name instanceof FullMultinameAVM2Item && !((FullMultinameAVM2Item) name).isRuntime()
+                && ((FullMultinameAVM2Item) name).multinameIndex == ((FullMultinameAVM2Item) lookup.propertyName).multinameIndex;
+    }
+
+    private static boolean isConstantValue(GraphTargetItem value) {
+        return value instanceof SimpleValue && ((SimpleValue) value).isSimpleValue()
+                && !(value instanceof HasTempIndex) && !value.isVariableComputed() && !value.hasSideEffect()
+                && (value.isCompileTime() || value instanceof DirectValueActionItem
+                && ((DirectValueActionItem) value).value == Undefined.INSTANCE);
+    }
+
+    private static boolean isCachedRead(GraphTargetItem item) {
+        return (item instanceof TemporaryItem || item instanceof DuplicateItem
+                || item instanceof DuplicateSourceItem && !((DuplicateSourceItem) item).declaration)
+                && ((HasTempIndex) item).getTempIndex() > 0;
+    }
+
+    private static boolean writesTemporary(GraphTargetItem item, int index) {
+        return (item instanceof SetTemporaryItem || item instanceof DuplicateSourceItem && ((DuplicateSourceItem) item).declaration)
+                && ((HasTempIndex) item).getTempIndex() == index;
+    }
+
+    private static int avm1RegisterRead(GraphTargetItem item) {
+        if (item instanceof DirectValueActionItem && ((DirectValueActionItem) item).value instanceof RegisterNumber) {
+            return ((RegisterNumber) ((DirectValueActionItem) item).value).number;
+        }
+        return -1;
+    }
+
+    private static boolean isInertExpression(GraphTargetItem item, boolean allowLocalReads) {
+        if (isConstantValue(item) || allowLocalReads
+                && (item instanceof LocalRegAVM2Item || avm1RegisterRead(item) >= 0 || isCachedRead(item))) {
+            return true;
+        }
+        if (item instanceof FullMultinameAVM2Item) {
+            FullMultinameAVM2Item multiname = (FullMultinameAVM2Item) item;
+            return !multiname.isRuntime();
+        }
+        if (item instanceof ConvertAVM2Item && isConstantValue(item.value)) {
+            GraphTargetItem type = ((ConvertAVM2Item) item).type;
+            return TypeItem.NUMBER.equals(type) || TypeItem.INT.equals(type) || TypeItem.UINT.equals(type)
+                    || TypeItem.BOOLEAN.equals(type) || TypeItem.STRING.equals(type);
+        }
+        return item instanceof NotItem && isInertExpression(item.value, allowLocalReads);
+    }
+
+    private static boolean canMovePast(GraphTargetItem item, int register, boolean allowLocalReads, boolean allowLocalWrites) {
+        if (item instanceof IfItem) {
+            IfItem branch = (IfItem) item;
+            return isInertExpression(branch.expression, allowLocalReads) && branch.getSubs().stream()
+                    .allMatch(commands -> commands.stream().allMatch(command -> canMovePast(command, register, allowLocalReads, allowLocalWrites)));
+        }
+        if (allowLocalWrites && item instanceof SetLocalAVM2Item) {
+            SetLocalAVM2Item store = (SetLocalAVM2Item) item;
+            return store.regIndex != 0 && !store.hideValue && store.compoundOperator == null
+                    && isInertExpression(store.value, allowLocalReads);
+        }
+        if (register >= 0 && item instanceof StoreRegisterActionItem) {
+            StoreRegisterActionItem store = (StoreRegisterActionItem) item;
+            return store.register.number != register && store.compoundOperator == null
+                    && isInertExpression(store.value, allowLocalReads);
+        }
+        if (register >= 0 && item instanceof TraceActionItem) {
+            return isConstantValue(item.value);
+        }
+        return isInertExpression(item instanceof PushItem ? item.value : item, allowLocalReads);
+    }
+
+    private boolean hasInertOperands(GraphTargetItem consumer, PopItem pop, boolean allowLocalReads) {
+        if (consumer == pop) {
+            return true;
+        }
+        // The receiver is evaluated before the assigned value.
+        if (consumer instanceof InitPropertyAVM2Item) {
+            InitPropertyAVM2Item assignment = (InitPropertyAVM2Item) consumer;
+            return assignment.object == pop && assignment.compoundOperator == null;
+        }
+        if (consumer instanceof SetPropertyAVM2Item) {
+            SetPropertyAVM2Item assignment = (SetPropertyAVM2Item) consumer;
+            return assignment.object == pop && assignment.compoundOperator == null;
+        }
+        if (!(consumer instanceof ExitItem || consumer instanceof IfItem || consumer instanceof TraceActionItem
+                || consumer instanceof PushItem || consumer instanceof SetTemporaryItem || consumer instanceof GetPropertyAVM2Item
+                || consumer instanceof CallPropertyAVM2Item
+                || consumer instanceof SetLocalAVM2Item && !((SetLocalAVM2Item) consumer).hideValue
+                && ((SetLocalAVM2Item) consumer).compoundOperator == null
+                || consumer instanceof SetVariableActionItem && ((SetVariableActionItem) consumer).compoundOperator == null)) {
+            return false;
+        }
+        return hasReadWithInertSiblings(consumer, pop, allowLocalReads);
+    }
+
+    private boolean hasReadWithInertSiblings(GraphTargetItem expression, PopItem pop, boolean allowLocalReads) {
+        boolean[] found = {false};
+        boolean[] safe = {true};
+        visitExpressionChildren(expression, new AbstractGraphTargetVisitor() {
+            @Override
+            public boolean visit(GraphTargetItem child) {
+                if (child == pop || isEagerOperator(child) && hasReadWithInertSiblings(child, pop, allowLocalReads)) {
+                    found[0] = true;
+                } else if (child != null && !isInertExpression(child, allowLocalReads)) {
+                    safe[0] = false;
+                }
+                return safe[0];
+            }
+        });
+        return found[0] && safe[0];
+    }
+
+    private static boolean isEagerOperator(GraphTargetItem item) {
+        return item instanceof NotItem || item instanceof BinaryOpItem
+                && !(item instanceof AndItem || item instanceof OrItem || item instanceof NullCoalesceAVM2Item);
     }
 }

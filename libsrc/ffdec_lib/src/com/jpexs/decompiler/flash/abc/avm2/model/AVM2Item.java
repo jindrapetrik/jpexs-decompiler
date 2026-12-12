@@ -43,6 +43,7 @@ import com.jpexs.decompiler.graph.GraphTargetItem;
 import com.jpexs.decompiler.graph.SourceGenerator;
 import com.jpexs.decompiler.graph.TypeItem;
 import com.jpexs.decompiler.graph.model.LocalData;
+import com.jpexs.decompiler.graph.model.PopItem;
 import com.jpexs.helpers.Reference;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -234,6 +235,17 @@ public abstract class AVM2Item extends GraphTargetItem {
      * @throws InterruptedException On interrupt
      */
     protected GraphTextWriter formatProperty(GraphTextWriter writer, GraphTargetItem object, GraphTargetItem propertyName, LocalData localData, boolean isStatic, boolean nullCondition) throws InterruptedException {
+        if (object instanceof PopItem && ((PopItem) object).resolvedValue instanceof FindPropertyAVM2Item
+                && propertyName instanceof FullMultinameAVM2Item) {
+            FindPropertyAVM2Item lookup = (FindPropertyAVM2Item) ((PopItem) object).resolvedValue;
+            FullMultinameAVM2Item target = (FullMultinameAVM2Item) propertyName;
+            if (lookup.propertyName instanceof FullMultinameAVM2Item) {
+                FullMultinameAVM2Item name = (FullMultinameAVM2Item) lookup.propertyName;
+                if (!name.isRuntime() && !target.isRuntime() && name.multinameIndex == target.multinameIndex) {
+                    object = lookup;
+                }
+            }
+        }
         boolean empty = object.getThroughDuplicate() instanceof FindPropertyAVM2Item;
         if (object instanceof LocalRegAVM2Item) {
             if (((LocalRegAVM2Item) object).computedValue != null) {

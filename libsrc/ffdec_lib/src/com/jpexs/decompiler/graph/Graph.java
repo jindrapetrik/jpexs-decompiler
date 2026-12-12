@@ -1870,6 +1870,11 @@ public class Graph {
         return false;
     }
 
+    /** Whether a lookup always resolves to the same receiver without running user code. */
+    protected boolean isStablePropertyLookup(GraphTargetItem lookup) {
+        return false;
+    }
+
     /** Resolves stack operations after the dialect has finished structuring its commands. */
     protected final void resolveStackTemporaries(List<GraphTargetItem> commands, BaseLocalData localData, Predicate<String> nameInUse) {
         if (!hasSharedOperandStack()) {

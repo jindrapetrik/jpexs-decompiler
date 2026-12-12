@@ -893,11 +893,11 @@ public class ActionScript2GraphTest {
     }
 
     @Test
-    public void testConsumedValueAfterClassDetectionUsesTemporary() throws Exception {
+    public void testConsumedSimpleValueAfterClassDetectionIsInlined() throws Exception {
         String result = decompileClassWithSavedStackValue(true);
         Assert.assertTrue(result.contains("class Test"), result);
-        Assert.assertTrue(result.contains("var _temp_1 = false;"), result);
-        Assert.assertTrue(result.contains("trace(_temp_1);"), result);
+        Assert.assertTrue(result.contains("trace(false);"), result);
+        Assert.assertFalse(result.contains("_temp_"), result);
         Assert.assertFalse(result.contains("§§"), result);
         Assert.assertFalse(result.contains("unpopped"), result);
     }
@@ -933,32 +933,65 @@ public class ActionScript2GraphTest {
                 + "join: StringAdd\nTrace\n";
         String result = decompilePcode(pcode, 4);
         Assert.assertFalse(result.contains("§§"), result);
-        Assert.assertTrue(result.startsWith("var _temp_1 = \"saved\";\n"), result);
-        Assert.assertTrue(result.endsWith("trace(undefined add _temp_1);"), result);
+        Assert.assertFalse(result.contains("_temp_"), result);
+        Assert.assertTrue(result.endsWith("trace(undefined add \"saved\");"), result);
     }
 
     @Test
-    public void testTemporariesReadStackInOrderAfterBranch() throws Exception {
+    public void testSimpleValuesAreInlinedInStackOrderAfterBranch() throws Exception {
         String result = decompilePcode(carriedStackPcode(""), 4);
         Assert.assertFalse(result.contains("§§"), result);
-        Assert.assertTrue(result.startsWith("var _temp_1 = \"left\";\nvar _temp_2 = \"right\";\n"), result);
-        Assert.assertTrue(result.endsWith("trace(_temp_1 add _temp_2);"), result);
+        Assert.assertFalse(result.contains("_temp_"), result);
+        Assert.assertTrue(result.endsWith("trace(\"left\" add \"right\");"), result);
+    }
+
+    private String carriedRootRegisterPcode(String beforeTrueTrace) {
+        return "DefineFunction2 \"readRoot\", 1, 3, false, true, true, false, true, false, true, false, false, 2, \"flag\" {\n"
+                + "Push register1, register2\nIf onTrue\n"
+                + "Push \"false branch\"\nTrace\nJump join\n"
+                + "onTrue: " + beforeTrueTrace + "Push \"true branch\"\nTrace\n"
+                + "join: Trace\n}\n";
+    }
+
+    @Test
+    public void testSimpleRegisterReadIsInlinedAfterBranch() throws Exception {
+        String result = decompilePcode(carriedRootRegisterPcode(""), 7);
+        Assert.assertFalse(result.contains("§§") || result.contains("_temp_"), result);
+        Assert.assertTrue(result.contains("trace(_root);"), result);
+    }
+
+    @Test
+    public void testSimpleRegisterReadIsSavedBeforeBranchWritesRegister() throws Exception {
+        String result = decompilePcode(carriedRootRegisterPcode("Push 42\nStoreRegister 1\nPop\n"), 7);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertTrue(result.contains("var _temp_1 = _root;"), result);
+        Assert.assertTrue(result.contains("trace(_temp_1);"), result);
+    }
+
+    @Test
+    public void testInlinedValuesCanReuseSlotUsedAtBranchJoin() throws Exception {
+        String pcode = "Push \"flag\"\nGetVariable\nIf firstTrue\n"
+                + "Push \"A\", \"false choice\"\nTrace\nJump firstJoin\n"
+                + "firstTrue: Push \"B\", \"true choice\"\nTrace\n"
+                + "firstJoin: Trace\n" + carriedStackPcode("");
+        String result = decompilePcode(pcode, 4);
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertTrue(result.contains("trace(_temp_1);"), result);
+        Assert.assertTrue(result.endsWith("trace(\"left\" add \"right\");"), result);
     }
 
     @Test
     public void testSwapOfStackValuesCarriedAcrossBranch() throws Exception {
         String result = decompilePcode(carriedStackPcode("StackSwap\n"), 5);
         Assert.assertFalse(result.contains("§§"), result);
-        Assert.assertTrue(result.startsWith("var _temp_3 = \"left\";\nvar _temp_4 = \"right\";\n"), result);
-        Assert.assertTrue(result.endsWith("var _temp_1 = _temp_4;\nvar _temp_2 = _temp_3;\ntrace(_temp_1 add _temp_2);"), result);
+        Assert.assertTrue(result.endsWith("var _temp_1 = \"right\";\nvar _temp_2 = \"left\";\ntrace(_temp_1 add _temp_2);"), result);
     }
 
     @Test
     public void testSwapOfExpressionReadingStackValueCarriedAcrossBranch() throws Exception {
         String result = decompilePcode(carriedStackPcode("Push \"!\"\nStringAdd\nStackSwap\n"), 5);
         Assert.assertFalse(result.contains("§§"), result);
-        Assert.assertTrue(result.startsWith("var _temp_3 = \"left\";\nvar _temp_4 = \"right\";\n"), result);
-        Assert.assertTrue(result.endsWith("var _temp_1 = _temp_4 add \"!\";\nvar _temp_2 = _temp_3;\ntrace(_temp_1 add _temp_2);"), result);
+        Assert.assertTrue(result.endsWith("var _temp_1 = \"right\" add \"!\";\nvar _temp_2 = \"left\";\ntrace(_temp_1 add _temp_2);"), result);
     }
 
     @DataProvider(name = "functionsInLoops")
