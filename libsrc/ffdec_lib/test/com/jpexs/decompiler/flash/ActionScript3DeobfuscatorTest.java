@@ -3145,4 +3145,60 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
         Assert.assertFalse(result.contains("§§"), result);
         assertTrue(result.indexOf("Test.first =") < result.indexOf("Test.second ="), result);
     }
+
+    @DataProvider
+    public Object[][] classBindingTemporaryUses() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "classBindingTemporaryUses")
+    public void testStaticFunctionsInitializedBeforeClassBinding(boolean useTemporary) throws Exception {
+        String result = recompileSource("package sample { public class Test {"
+                + " public static var first:Function; public static var second:Function;"
+                + " public static function before():String { return \"before\"; }"
+                + " public static function after():String { return \"after\"; }"
+                + " public static function ping():void {} } }", null, abc -> {
+                    int before = -1;
+                    int after = -1;
+                    for (Trait trait : abc.class_info.get(0).static_traits.traits) {
+                        if (trait instanceof TraitMethodGetterSetter) {
+                            String name = abc.constants.getString(trait.getName(abc).name_index);
+                            if ("before".equals(name)) {
+                                before = ((TraitMethodGetterSetter) trait).method_info;
+                            } else if ("after".equals(name)) {
+                                after = ((TraitMethodGetterSetter) trait).method_info;
+                            }
+                        }
+                    }
+                    String code = "code\ngetlocal0\npushscope\ngetglobalscope\n"
+                            + "getlex QName(PackageNamespace(\"\"),\"Object\")\npushscope\n"
+                            + "getlex QName(PackageNamespace(\"\"),\"Object\")\nnewclass 0\n"
+                            + "dup\nnewfunction " + before + "\ninitproperty QName(PackageNamespace(\"\"),\"first\")\n"
+                            + "dup\nnewfunction " + before + "\ninitproperty QName(PackageNamespace(\"\"),\"second\")\n"
+                            + (useTemporary ? "dup\ncallpropvoid QName(PackageNamespace(\"\"),\"ping\"), 0\n" : "")
+                            + "popscope\ninitproperty QName(PackageNamespace(\"sample\"),\"Test\")\n"
+                            + "getlex QName(PackageNamespace(\"sample\"),\"Test\")\nnewfunction " + after
+                            + "\ninitproperty QName(PackageNamespace(\"\"),\"first\")\nreturnvoid\n";
+                    int init = abc.script_info.get(0).init_index;
+                    MethodBody body = abc.findBody(init);
+                    try {
+                        body.setCode(ASM3Parser.parse(abc, new StringReader(code), null, body, abc.method_info.get(init)));
+                    } catch (IOException | AVM2ParseException | InterruptedException ex) {
+                        throw new AssertionError(ex);
+                    }
+                });
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertFalse(result.contains("= global"), result);
+        int first = result.indexOf("public static var first:Function = function()");
+        int second = result.indexOf("public static var second:Function = function()");
+        int rewrite = result.indexOf("Test.first = function()");
+        assertTrue(first >= 0 && second > first && rewrite > second, result);
+        assertTrue(result.substring(first, second).contains("return \"before\";"), result);
+        assertTrue(result.substring(rewrite).contains("return \"after\";"), result);
+        if (useTemporary) {
+            assertTrue(result.contains(".ping();"), result);
+        } else {
+            Assert.assertFalse(result.contains("_temp_"), result);
+        }
+    }
 }
