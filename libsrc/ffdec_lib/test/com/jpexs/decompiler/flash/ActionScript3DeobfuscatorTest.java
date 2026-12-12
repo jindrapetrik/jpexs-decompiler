@@ -3075,4 +3075,74 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
             assertTrue(result.contains("Test.data = [];"), result);
         }
     }
+
+    @DataProvider
+    public Object[][] scriptLocalClassInitializers() {
+        return new Object[][]{{true, "", true}, {false, "", true}, {true, " = new Test(0)", false}};
+    }
+
+    @Test(dataProvider = "scriptLocalClassInitializers")
+    public void testStaticFieldWritesThroughClassRegister(boolean slots, String classInitializer, boolean promote) throws Exception {
+        String result = recompileSource("package { public class Test {"
+                + " public static var second:Test; public static var first:Test" + classInitializer + ";"
+                + " public static var names:Array; public var index:int;"
+                + " public function Test(value:int) { index = value; } } }",
+                "code\ngetlocal0\npushscope\ngetglobalscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\npushscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\nnewclass 0\npopscope\n"
+                + "dup\nsetlocal1\ninitproperty QName(PackageNamespace(\"\"),\"Test\")\n"
+                + "getlocal1\nfindpropstrict QName(PackageNamespace(\"\"),\"Test\")\npushbyte 1\n"
+                + "constructprop QName(PackageNamespace(\"\"),\"Test\"), 1\n"
+                + (slots ? "setslot 2\n" : "setproperty QName(PackageNamespace(\"\"),\"first\")\n")
+                + "getlocal1\nfindpropstrict QName(PackageNamespace(\"\"),\"Test\")\npushbyte 2\n"
+                + "constructprop QName(PackageNamespace(\"\"),\"Test\"), 1\n"
+                + (slots ? "setslot 1\n" : "initproperty QName(PackageNamespace(\"\"),\"second\")\n")
+                + "getlocal1\npushstring \"first\"\npushstring \"second\"\nnewarray 2\n"
+                + "setproperty QName(PackageNamespace(\"\"),\"names\")\nreturnvoid\n");
+        Assert.assertFalse(result.contains("§§"), result);
+        Assert.assertFalse(result.contains("_loc1_"), result);
+        if (promote) {
+            String first = "public static var first:Test = new Test(1);";
+            String second = "public static var second:Test = new Test(2);";
+            assertTrue(result.contains(first), result);
+            assertTrue(result.contains(second), result);
+            assertTrue(result.contains("public static var names:Array = [\"first\",\"second\"];"), result);
+            assertTrue(result.indexOf(first) < result.indexOf(second), result);
+            Assert.assertFalse(result.contains("Test.first ="), result);
+        } else {
+            assertTrue(result.contains("public static var first:Test = new Test(0);"), result);
+            assertTrue(result.contains("Test.first = new Test(1);"), result);
+            assertTrue(result.contains("Test.second = new Test(2);"), result);
+            assertTrue(result.contains("Test.names = [\"first\",\"second\"];"), result);
+        }
+    }
+
+    @DataProvider
+    public Object[][] scriptClassInitializerBarriers() {
+        return new Object[][]{{"findpropstrict QName(PackageNamespace(\"\"),\"trace\")\n"
+            + "pushstring \"before\"\ncallpropvoid QName(PackageNamespace(\"\"),\"trace\"), 1\n", "pushbyte 1\n"},
+            {"pushbyte 1\nsetlocal2\n", "getlocal2\n"}};
+    }
+
+    @Test(dataProvider = "scriptClassInitializerBarriers")
+    public void testStaticFieldWritesPreserveScriptOrder(String before, String argument) throws Exception {
+        String result = recompileSource("package { public class Test {"
+                + " public static var first:Test; public static var second:Test;"
+                + " public function Test(value:int) { trace(\"before\"); } } }",
+                "code\ngetlocal0\npushscope\ngetglobalscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\npushscope\n"
+                + "getlex QName(PackageNamespace(\"\"),\"Object\")\nnewclass 0\npopscope\n"
+                + "dup\nsetlocal1\ninitproperty QName(PackageNamespace(\"\"),\"Test\")\n"
+                + before
+                + "getlocal1\nfindpropstrict QName(PackageNamespace(\"\"),\"Test\")\n" + argument
+                + "constructprop QName(PackageNamespace(\"\"),\"Test\"), 1\nsetslot 1\n"
+                + "getlocal1\nfindpropstrict QName(PackageNamespace(\"\"),\"Test\")\npushbyte 2\n"
+                + "constructprop QName(PackageNamespace(\"\"),\"Test\"), 1\nsetslot 2\nreturnvoid\n");
+        assertTrue(result.contains("public static var first:Test;"), result);
+        assertTrue(result.contains("public static var second:Test;"), result);
+        assertTrue(result.contains("Test.first = new Test("), result);
+        assertTrue(result.contains("Test.second = new Test(2);"), result);
+        Assert.assertFalse(result.contains("§§"), result);
+        assertTrue(result.indexOf("Test.first =") < result.indexOf("Test.second ="), result);
+    }
 }
