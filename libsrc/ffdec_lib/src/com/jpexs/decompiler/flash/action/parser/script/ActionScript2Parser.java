@@ -2452,11 +2452,18 @@ public class ActionScript2Parser {
                 break;
             case IDENTIFIER:
             case THIS:
-            case SUPER:
-                Reference<Boolean> allowMemberOrCallRef = new Reference<>(allowMemberOrCall);
-                ret = handleVariable(s, ret, variables, allowMemberOrCallRef, inWith, inFunction, inMethod, inTellTarget, functions, hasEval);
-                allowMemberOrCall = allowMemberOrCallRef.getVal();
-
+            case SUPER:                
+                if ("NaN".equals((String)s.value)) {
+                    ret = new DirectValueActionItem(Double.NaN);
+                    allowMemberOrCall = true;
+                } else if ("Infinity".equals((String)s.value)) {
+                    ret = new DirectValueActionItem(Double.POSITIVE_INFINITY);
+                    allowMemberOrCall = true;
+                } else {
+                    Reference<Boolean> allowMemberOrCallRef = new Reference<>(allowMemberOrCall);
+                    ret = handleVariable(s, ret, variables, allowMemberOrCallRef, inWith, inFunction, inMethod, inTellTarget, functions, hasEval);
+                    allowMemberOrCall = allowMemberOrCallRef.getVal();
+                }
                 break;
             default:
 
