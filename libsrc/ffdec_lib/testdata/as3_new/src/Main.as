@@ -113,6 +113,7 @@ package
         TestMetadata;
         TestMissingDefault;
         TestMultipleCondition;
+        TestNaN;
         TestNamedAnonFunctions;
         TestNames;
         TestNames2;

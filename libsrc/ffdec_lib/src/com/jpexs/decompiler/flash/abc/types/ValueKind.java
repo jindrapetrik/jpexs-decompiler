@@ -313,7 +313,16 @@ public class ValueKind {
                 ret = "UInteger(" + abc.constants.getUInt(value_index) + ")";
                 break;
             case CONSTANT_Double:
-                ret = "Double(" + EcmaScript.toString(abc.constants.getDouble(value_index)) + ")";
+                double dval = abc.constants.getDouble(value_index);
+                if (Double.isNaN(dval)) {
+                    ret = "Double(nan)";
+                } else if (dval == Double.POSITIVE_INFINITY) {
+                    ret = "Double(inf)";
+                } else if (dval == Double.NEGATIVE_INFINITY) {
+                    ret = "Double(-inf)";
+                } else {
+                    ret = "Double(" + EcmaScript.toString(dval) + ")";
+                }
                 break;
             case CONSTANT_DecimalOrFloat:
                 if (abc.hasDecimalSupport()) {

@@ -23,7 +23,8 @@ import org.testng.annotations.Test;
 
 /**
  * A local declared as undefined, or as a numeric default (0, NaN), takes the
- * type its assignments coerce or convert to, and stays as it is when they do not.
+ * type its assignments coerce or convert to, and stays as it is when they do
+ * not.
  *
  * @see testdata/as3_undefined_local_coerce_type/README.md
  */

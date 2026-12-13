@@ -62,6 +62,7 @@ public class ActionScript3NamespaceAliasesTest {
     }
 
     private static class Fixture {
+
         final SWF swf = new SWF();
         final DoABC2Tag tag = new DoABC2Tag(swf);
         final ABC abc = tag.getABC();
