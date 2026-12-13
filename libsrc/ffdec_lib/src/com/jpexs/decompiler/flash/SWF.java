@@ -1875,13 +1875,28 @@ public final class SWF implements SWFContainerItem, Timelined, Openable {
      * @throws IOException On I/O error
      */
     public void saveTo(OutputStream os, boolean gfx, boolean includeImported) throws IOException {
+        saveTo(os, gfx, includeImported, true);
+    }
+
+    /**
+     * Saves this SWF into OutputStream with optional hash update.
+     *
+     * @param os OutputStream
+     * @param gfx GFX
+     * @param includeImported Include imported characters
+     * @param updateHash Update the hash of this SWF to match the saved data
+     * @throws IOException On I/O error
+     */
+    public void saveTo(OutputStream os, boolean gfx, boolean includeImported, boolean updateHash) throws IOException {
         checkCharset();
         byte[] newUncompressedData = saveToByteArray(gfx, includeImported);
 
-        try {
-            hashSha256 = Helper.byteArrayToHex(MessageDigest.getInstance("SHA-256").digest(newUncompressedData));
-        } catch (NoSuchAlgorithmException ex) {
-            //ignore
+        if (updateHash) {
+            try {
+                hashSha256 = Helper.byteArrayToHex(MessageDigest.getInstance("SHA-256").digest(newUncompressedData));
+            } catch (NoSuchAlgorithmException ex) {
+                //ignore
+            }
         }
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();

@@ -3291,7 +3291,11 @@ public class Main {
                     Logger.getLogger(Main.class.getName()).log(Level.FINE, "Executing onLoaderModifyBytes");
 
                     ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    SWF.decompress(new ByteArrayInputStream(inputData), baos);
+                    if ("FWS".equals(signature) || "GFX".equals(signature)) {
+                        baos.write(inputData, 0, inputData.length);
+                    } else {
+                        SWF.decompress(new ByteArrayInputStream(inputData), baos);
+                    }
                     byte[] uncompressedData = baos.toByteArray();
                     String hash = sha256(uncompressedData);
                     Logger.getLogger(Main.class.getName()).log(Level.FINE, "Calculated hash: {0}", hash);
@@ -3312,10 +3316,16 @@ public class Main {
                                 File tempRunDir = mainSWF == null || mainSWF.getFile() == null ? null : new File(mainSWF.getFile()).getParentFile();
                                 File tempFile = createTempFileInDir(tempRunDir, "~ffdec_loader_", ".swf");
                                 try (FileOutputStream fos = new FileOutputStream(tempFile)) {
-                                    fos.write(inputData);
+                                    SWF loadedSwf = (SWF) openable;
+                                    if (loadedSwf.isModified()) {
+                                        // Keep the original hash so subsequent loads still find this SWF.
+                                        loadedSwf.saveTo(fos, loadedSwf.gfx, false, false);
+                                    } else {
+                                        fos.write(inputData);
+                                    }
                                 }
                                 Logger.getLogger(Main.class.getName()).log(Level.FINE, "preparing for load: {0}", fHash);
-                                prepareSwf(fHash, runningPreparation, tempFile, mainSWF == null || mainSWF.getFile() == null ? null : new File(mainSWF.getFile()), tempRunDir, runTempFiles);
+                                prepareSwf(fHash, runningPreparation, tempFile, mainSWF == null || mainSWF.getFile() == null ? null : new File(mainSWF.getFile()), tempRunDir, runTempFiles, uncompressedData);
                                 byte[] outputData = Helper.readFileEx(tempFile.getAbsolutePath());
                                 tempFile.delete();
                                 Logger.getLogger(Main.class.getName()).log(Level.FINE, "calling datamodified");
