@@ -584,9 +584,11 @@ public class AVM2DeobfuscatorSimpleOld extends AVM2DeobfuscatorZeroJumpsNullPush
                     return false;
                 }
 
-                //Do not duplicate, whole tree, simplify first.  (Simplify always?)
+                // Only the duplicated expression needs simplifying. Scanning
+                // the entire stack here repeatedly revisits large array literals.
                 if (def instanceof DupIns) {
-                    stack.simplify();
+                    int top = stack.size() - 1;
+                    stack.set(top, stack.get(top).simplify(""));
                 }
 
                 if (def instanceof PopIns) {

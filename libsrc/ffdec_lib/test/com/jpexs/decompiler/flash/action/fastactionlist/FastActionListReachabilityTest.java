@@ -20,6 +20,9 @@ import com.jpexs.decompiler.flash.SWF;
 import com.jpexs.decompiler.flash.action.Action;
 import com.jpexs.decompiler.flash.action.ActionList;
 import com.jpexs.decompiler.flash.action.parser.pcode.ASMParser;
+import com.jpexs.decompiler.flash.action.special.ActionEnd;
+import com.jpexs.decompiler.flash.action.special.ActionNop;
+import com.jpexs.decompiler.flash.action.swf4.ActionJump;
 import com.jpexs.helpers.utf8.Utf8Helper;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +44,74 @@ public class FastActionListReachabilityTest {
             items.add(item);
         }
         return items;
+    }
+
+    private static class CountingJump extends ActionItem {
+
+        int retargets;
+
+        CountingJump() {
+            super(new ActionJump(0, Utf8Helper.charsetName));
+        }
+
+        @Override
+        public void setJumpTarget(ActionItem item) {
+            retargets++;
+            super.setJumpTarget(item);
+        }
+    }
+
+    @DataProvider(name = "deadJumpRemoval")
+    public Object[][] deadJumpRemoval() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    @Test(dataProvider = "deadJumpRemoval")
+    public void testLargeDeadBlockDoesNotRepeatedlyRetargetDeadJumps(boolean keepLiveJump) throws Exception {
+        int length = 2000;
+        FastActionList list = new FastActionList(new ActionList(Utf8Helper.charsetName, SWF.DEFAULT_VERSION));
+        ActionItem entry = list.insertItemAfter(null, keepLiveJump
+                ? new ActionJump(0, Utf8Helper.charsetName) : new ActionEnd());
+        ActionItem deadHead = list.insertItemAfter(null, new ActionNop());
+        for (int i = 1; i < length; i++) {
+            list.insertItemAfter(null, new ActionNop());
+        }
+        List<CountingJump> jumps = new ArrayList<>();
+        for (int i = 0; i < length; i++) {
+            CountingJump jump = new CountingJump();
+            list.insertItemAfter(null, jump);
+            jump.setJumpTarget(deadHead);
+            jump.retargets = 0;
+            jumps.add(jump);
+        }
+        ActionItem target = list.insertItemAfter(null, new ActionEnd());
+        if (keepLiveJump) {
+            entry.setJumpTarget(target);
+        }
+
+        list.removeUnreachableActions();
+
+        long retargets = 0;
+        for (CountingJump jump : jumps) {
+            retargets += jump.retargets;
+            Assert.assertFalse(list.contains(jump));
+            Assert.assertNull(jump.getJumpTarget());
+        }
+        Assert.assertTrue(retargets <= 4L * length, "Dead jump updates must be linear: " + retargets);
+        Assert.assertEquals(list.size(), keepLiveJump ? 2 : 1);
+        Assert.assertSame(list.first(), entry);
+        if (keepLiveJump) {
+            Assert.assertSame(entry.getJumpTarget(), target);
+            Assert.assertSame(entry.next, target);
+            Assert.assertSame(target.prev, entry);
+            Assert.assertEquals(target.jumpsHereSize(), 1);
+            list.toActionList();
+            Assert.assertEquals(((ActionJump) entry.action).getTargetAddress(), target.action.getAddress());
+        } else {
+            Assert.assertSame(entry.next, entry);
+            Assert.assertSame(entry.prev, entry);
+            Assert.assertEquals(entry.jumpsHereSize(), 0);
+        }
     }
 
     @Test
@@ -121,5 +192,36 @@ public class FastActionListReachabilityTest {
         Assert.assertEquals(list.getUnreachableActionCount(items.get(1), items.get(4)), items.size() - 1);
         list.removeUnreachableActions();
         Assert.assertEquals(list.size(), 1);
+    }
+
+    @DataProvider(name = "shortcutGraphs")
+    public Object[][] shortcutGraphs() {
+        return new Object[][]{
+            {"Push 1, 2\nAdd\nPush 3\nMultiply\nTrace\nEnd\n"},
+            {"Jump first\nfirst: Jump second\nsecond: Jump done\ndone: End\n"},
+            {"Push true\nIf shared\nJump first\nfirst: Jump shared\nshared: Jump done\ndone: End\n"},
+            {"first: Jump second\nsecond: Jump first\n"},
+            {"Push true\nIf shared\nPush 1\nshared: Push 2\nAdd\nTrace\nEnd\n"},
+            {"loop: Push true\nIf exit\nPush 1\nPop\nJump loop\nexit: End\n"},
+            {"DefineFunction \"f\", 0 {\nPush 1\nPush 2\nAdd\nReturn\n}\nPush 3\nTrace\nEnd\n"},
+            {"With {\nPush 1\nPush 2\nAdd\nTrace\n}\nPush 3\nTrace\nEnd\n"},
+            {"Try \"e\" {\nPush 1\nTrace\nJump done\n}\nCatch {\nPush 2\nTrace\nJump done\n}\n"
+                + "Finally {\nPush 3\nTrace\n}\ndone: End\n"}
+        };
+    }
+
+    @Test(dataProvider = "shortcutGraphs")
+    public void testLinearShortcutMatchesFullReachability(String pcode) throws Exception {
+        FastActionList list = parse(pcode);
+        list.expandPushes();
+        list.removeUnreachableActions();
+        List<ActionItem> items = snapshot(list);
+        for (ActionItem source : items) {
+            for (ActionItem target : items) {
+                Assert.assertEquals(list.getUnreachableActionCount(source, target, true),
+                        list.getUnreachableActionCount(source, target),
+                        "Shortcut differs for " + source.action + " -> " + target.action);
+            }
+        }
     }
 }

@@ -120,11 +120,9 @@ public class ActionScript2Test extends ActionScript2TestBase {
     @Test
     public void frame26_forTest() {
         compareSrc(26, "trace(\"forTest\");\r\n"
-                + "var i = 0;\r\n"
-                + "while(i < 10)\r\n"
+                + "for(var i = 0; i < 10; i++)\r\n"
                 + "{\r\n"
                 + "trace(\"hello:\" + i);\r\n"
-                + "i++;\r\n"
                 + "}\r\n"
         );
     }
@@ -132,11 +130,9 @@ public class ActionScript2Test extends ActionScript2TestBase {
     @Test
     public void frame27_whileTest() {
         compareSrc(27, "trace(\"whileTest\");\r\n"
-                + "var i = 0;\r\n"
-                + "while(i < 10)\r\n"
+                + "for(var i = 0; i < 10; i++)\r\n"
                 + "{\r\n"
                 + "trace(\"hello:\" + i);\r\n"
-                + "i++;\r\n"
                 + "}\r\n"
         );
     }
@@ -458,13 +454,11 @@ public class ActionScript2Test extends ActionScript2TestBase {
                 + "trace(d);\r\n"
                 + "}\r\n"
                 + "trace(d + 1);\r\n"
-                + "var i = 0;\r\n"
-                + "while(i < 5)\r\n"
+                + "for(var i = 0; i < 5; i++)\r\n"
                 + "{\r\n"
                 + "if(i == 7)\r\n"
                 + "{\r\n"
                 + "}\r\n"
-                + "i++;\r\n"
                 + "}\r\n"
         );
     }
@@ -665,9 +659,7 @@ public class ActionScript2Test extends ActionScript2TestBase {
 
     @Test
     public void frame55_pushTest() {
-        compareSrc(55, "trace(\"pushTest\");\r\n"
-                + "53;\r\n"
-        );
+        compareSrc(55, "trace(\"pushTest\");\r\n");
     }
 
     @Test
@@ -1957,11 +1949,9 @@ public class ActionScript2Test extends ActionScript2TestBase {
                 + "}\r\n"
                 + "}\r\n"
                 + "trace(\"D\");\r\n"
-                + "var j = 0;\r\n"
-                + "while(j < 29)\r\n"
+                + "for(var j = 0; j < 29; j++)\r\n"
                 + "{\r\n"
                 + "trace(\"E\");\r\n"
-                + "j++;\r\n"
                 + "}\r\n"
                 + "}\r\n"
         );

@@ -69,7 +69,7 @@ package tests
                      debug 1, "n1", 5, 18
                      debug 1, "n2", 6, 19
                      debug 1, "n3", 7, 20
-                     getlex Multiname("NaN",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestRegExp"),ProtectedNamespace("tests:TestRegExp"),StaticProtectedNs("tests:TestRegExp"),PrivateNamespace("TestRegExp.as$0")])
+                     pushnan
                      convert_d
                      setlocal1
                      getlex QName(PackageNamespace(""),"RegExp")

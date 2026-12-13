@@ -110,6 +110,7 @@ aircontrols
 aircore
 airglobal
 airpath
+aisettings
 ajmp
 ALast
 ALayer
@@ -1062,7 +1063,6 @@ Ehigh
 eightynine
 eimages
 Eimantas
-EIndex
 Elimit
 elliot
 EMatch
@@ -1164,6 +1164,7 @@ extitle
 Extrahandling
 EXTRALIGHT
 ezb
+f's
 fai
 failonerror
 failureproperty
@@ -1529,6 +1530,7 @@ HDCP
 HDEVNOTIFY
 hdr
 hdrl
+He's
 headcrashing
 headerframecount
 HEADERIMAGE
@@ -1637,6 +1639,7 @@ iconinfo
 ict
 icting
 ictx
+id
 idat
 idata
 idct
@@ -1795,6 +1798,7 @@ INTERNALCONSTANT
 internalflashviewer
 INTERNALPAINT
 internalviewer
+interprocedural
 intestdata
 Intf
 intmitxa
@@ -1842,6 +1846,7 @@ istep
 istrue
 istype
 istypelate
+it
 itemr
 itemtypes
 ITF
@@ -1978,6 +1983,7 @@ klute
 KMGTPE
 kmsjarsigner
 Knotentext
+Knott's
 kof
 Kohonen
 koiru
@@ -2419,12 +2425,11 @@ MYFRAME
 mygraph
 myhash
 myjson
-mynamespace
-myusernamespace
 myl
 mylongstring
 mymethod
 myname
+mynamespace
 myns
 mynull
 mynumber
@@ -2441,10 +2446,12 @@ mystvar
 mytypedobject
 myundefined
 myunknown
+myusernamespace
 myvargetonly
 myvarsetonly
 myvectorint
 myxml
+N's
 Naashorn
 nai
 namecharacter
@@ -2673,6 +2680,7 @@ nss
 nssa
 nsset
 nswf
+NT's
 NTczkc
 ntdll
 NTDS
@@ -2763,6 +2771,7 @@ optimizedsize
 OREQ
 oret
 originalbytes
+originaldata
 origis
 origt
 Orost
@@ -2795,7 +2804,7 @@ outputstream
 outrect
 outsidepart
 ovalue
-overapproximate
+Overapproximate
 PACKAGEINTERNALNS
 packagemapper
 PACKAGENAMESPACE
@@ -2887,6 +2896,7 @@ PLUSEQ
 PLUSPLUS
 pmenu
 pmi
+PN's
 pnd
 PNGs
 pnw
@@ -3120,6 +3130,7 @@ replicator
 requantization
 requantized
 resetspacing
+Resimulate
 resizability
 resname
 resolveconst
@@ -3131,6 +3142,7 @@ Resourcing
 reste
 restorecontrolflow
 restval
+retargets
 retc
 retcode
 retep
@@ -3582,6 +3594,7 @@ stripjavacomments
 striplinebreaks
 strl
 strn
+Sturm's
 stvariables
 stylesindex
 subactions
@@ -3708,6 +3721,7 @@ tempreg
 TEMPSIZE
 ternars
 ternat
+tes
 testactual
 testclass
 TESTDATADIR
@@ -3774,6 +3788,7 @@ tlen
 tlf
 tli
 tlines
+tmap
 tmat
 tmax
 tmetadata
@@ -3906,6 +3921,7 @@ ubits
 ucf
 udata
 UFIXED
+UI's
 uin
 uinteger
 UIPI

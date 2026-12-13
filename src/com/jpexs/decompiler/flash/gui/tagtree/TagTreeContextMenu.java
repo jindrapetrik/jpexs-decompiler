@@ -173,6 +173,8 @@ import com.jpexs.helpers.Reference;
 import com.jpexs.helpers.utf8.Utf8Helper;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
@@ -332,6 +334,8 @@ public class TagTreeContextMenu extends JPopupMenu {
     private JMenuItem moveDownMenuItem;
 
     private JMenu copyTagToMenu;
+
+    private JMenuItem copyPathMenuItem;
 
     private JMenu copyTagToWithDependenciesMenu;
 
@@ -1006,6 +1010,10 @@ public class TagTreeContextMenu extends JPopupMenu {
         moveDownMenuItem.addActionListener(this::moveDownActionPerformed);
         add(moveDownMenuItem);
 
+        copyPathMenuItem = new JMenuItem(mainPanel.translate("contextmenu.copyPath"), View.getIcon("copy16"));
+        copyPathMenuItem.addActionListener(this::copyPathActionPerformed);
+        add(copyPathMenuItem);
+
         copyTagToMenu = new JMenu(mainPanel.translate("contextmenu.copyTag"));
         copyTagToMenu.setIcon(View.getIcon("copy16"));
         add(copyTagToMenu);
@@ -1610,6 +1618,7 @@ public class TagTreeContextMenu extends JPopupMenu {
         moveUpMenuItem.setVisible(false);
         moveDownMenuItem.setVisible(false);
         copyTagToMenu.setVisible(false);
+        copyPathMenuItem.setVisible(false);
         copyTagToWithDependenciesMenu.setVisible(false);
         copyTagToReplaceByClassMenu.setVisible(false);
         copyFrameToMenu.setVisible(false);
@@ -1677,6 +1686,8 @@ public class TagTreeContextMenu extends JPopupMenu {
             }
             return true;
         };
+
+        copyPathMenuItem.setVisible(canReplace.test(it -> it instanceof ScriptPack));
 
         // replace
         if (canReplace.test(it -> it instanceof ImageTag && ((ImageTag) it).importSupported())) {
@@ -5790,6 +5801,19 @@ public class TagTreeContextMenu extends JPopupMenu {
             } catch (InvocationTargetException ex) {
                 logger.log(Level.SEVERE, null, ex.getCause());
             }
+        }
+    }
+
+    private void copyPathActionPerformed(ActionEvent evt) {
+        List<String> paths = new ArrayList<>();
+        for (TreeItem item : getSelectedItems()) {
+            if (item instanceof ScriptPack) {
+                paths.add(((ScriptPack) item).getClassPath().toString());
+            }
+        }
+        if (!paths.isEmpty()) {
+            StringSelection selection = new StringSelection(String.join("\r\n", paths));
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(selection, null);
         }
     }
 

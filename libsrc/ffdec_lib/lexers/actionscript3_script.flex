@@ -228,7 +228,7 @@ OctIntegerLiteral = 0+ [1-3]? {OctDigit}+
 OctDigit          = [0-7]
 
 /* floating point literals */
-DoubleLiteral = ({FLit1}|{FLit2}|{FLit3}) {Exponent}? [md]?
+DoubleLiteral = (({FLit1}|{FLit2}|{FLit3}) {Exponent}? [md]?) | -?Infinity | NaN
 
 FloatLiteral = ({FLit1}|{FLit2}|{FLit3}) {Exponent}? f?
 

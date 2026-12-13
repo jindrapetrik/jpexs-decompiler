@@ -16,9 +16,20 @@
  */
 package com.jpexs.decompiler.flash.action;
 
+import com.jpexs.decompiler.flash.action.model.DefineLocalActionItem;
 import com.jpexs.decompiler.flash.action.model.DirectValueActionItem;
+import com.jpexs.decompiler.flash.action.model.GetVariableActionItem;
 import com.jpexs.decompiler.flash.action.model.InitArrayActionItem;
 import com.jpexs.decompiler.flash.action.model.InitObjectActionItem;
+import com.jpexs.decompiler.flash.action.model.PostDecrementActionItem;
+import com.jpexs.decompiler.flash.action.model.PostIncrementActionItem;
+import com.jpexs.decompiler.flash.action.model.SetTypeActionItem;
+import com.jpexs.decompiler.flash.action.model.SetVariableActionItem;
+import com.jpexs.decompiler.flash.action.model.StoreRegisterActionItem;
+import com.jpexs.decompiler.flash.action.model.TemporaryRegister;
+import com.jpexs.decompiler.flash.action.model.operations.PreDecrementActionItem;
+import com.jpexs.decompiler.flash.action.model.operations.PreIncrementActionItem;
+import com.jpexs.decompiler.flash.action.swf4.RegisterNumber;
 import com.jpexs.decompiler.flash.ecma.ArrayType;
 import com.jpexs.decompiler.flash.ecma.Null;
 import com.jpexs.decompiler.flash.ecma.ObjectType;
@@ -112,6 +123,68 @@ public class ActionGraphTargetDialect extends GraphTargetDialect {
 
     @Override
     public boolean doesAllowMultilevelBreaks() {
+        return false;
+    }
+
+    @Override
+    public boolean isForLoopCounter(GraphTargetItem initializer, GraphTargetItem counter, GraphTargetItem update) {
+        if (!(initializer instanceof StoreRegisterActionItem)
+                && !(initializer instanceof DefineLocalActionItem)
+                && !(initializer instanceof SetVariableActionItem)) {
+            return false;
+        }
+        if (initializer instanceof StoreRegisterActionItem && ((StoreRegisterActionItem) initializer).temporary) {
+            return false;
+        }
+        SetTypeActionItem assignment = (SetTypeActionItem) initializer;
+        GraphTargetItem initialized = initializer instanceof DefineLocalActionItem
+                ? new GetVariableActionItem(initializer.getSrc(), initializer.getLineStartItem(), ((DefineLocalActionItem) initializer).name)
+                : assignment.getObject();
+        if (assignment.getValue() == null
+                || (!(initializer instanceof DefineLocalActionItem) && assignment.getCompoundOperator() != null)
+                || !sameForLoopCounter(counter, initialized)) {
+            return false;
+        }
+        // A discarded prefix result can still be wrapped in a temporary register.
+        while (update instanceof TemporaryRegister) {
+            update = update.value;
+        }
+        GraphTargetItem updated;
+        if (update instanceof PostIncrementActionItem) {
+            updated = ((PostIncrementActionItem) update).object;
+        } else if (update instanceof PostDecrementActionItem) {
+            updated = ((PostDecrementActionItem) update).object;
+        } else if (update instanceof PreIncrementActionItem || update instanceof PreDecrementActionItem) {
+            updated = update.value;
+        } else if (update instanceof SetVariableActionItem || update instanceof StoreRegisterActionItem) {
+            if (update instanceof StoreRegisterActionItem && ((StoreRegisterActionItem) update).temporary) {
+                return false;
+            }
+            SetTypeActionItem compound = (SetTypeActionItem) update;
+            if (!"+".equals(compound.getCompoundOperator()) && !"-".equals(compound.getCompoundOperator())) {
+                return false;
+            }
+            updated = compound.getObject();
+        } else {
+            return false;
+        }
+        return sameForLoopCounter(counter, updated);
+    }
+
+    private boolean sameForLoopCounter(GraphTargetItem first, GraphTargetItem second) {
+        if (first instanceof GetVariableActionItem && second instanceof GetVariableActionItem) {
+            // Dynamic variable names may evaluate differently on each access.
+            GraphTargetItem firstName = ((GetVariableActionItem) first).name;
+            GraphTargetItem secondName = ((GetVariableActionItem) second).name;
+            return firstName instanceof DirectValueActionItem && secondName instanceof DirectValueActionItem
+                    && ((DirectValueActionItem) firstName).isString() && ((DirectValueActionItem) secondName).isString()
+                    && ((DirectValueActionItem) firstName).getAsString().equals(((DirectValueActionItem) secondName).getAsString());
+        }
+        if (first instanceof DirectValueActionItem && second instanceof DirectValueActionItem) {
+            Object firstValue = ((DirectValueActionItem) first).value;
+            Object secondValue = ((DirectValueActionItem) second).value;
+            return firstValue instanceof RegisterNumber && firstValue.equals(secondValue);
+        }
         return false;
     }
 
