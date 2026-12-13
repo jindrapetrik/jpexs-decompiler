@@ -422,6 +422,9 @@ public final class MainFrameRibbon extends AppRibbonFrame {
                                 }
 
                                 AffineTransform scale = aeroSnapTransform;
+                                if (scale == null) {
+                                    scale = new AffineTransform();
+                                }
                                 Point p = new Point(
                                         (int) Math.floor((x - winRect.left) / scale.getScaleX()),
                                         (int) Math.floor((y - winRect.top) / scale.getScaleY()));
