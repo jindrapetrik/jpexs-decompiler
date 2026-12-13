@@ -1798,6 +1798,7 @@ INTERNALCONSTANT
 internalflashviewer
 INTERNALPAINT
 internalviewer
+interprocedural
 intestdata
 Intf
 intmitxa
@@ -2770,6 +2771,7 @@ optimizedsize
 OREQ
 oret
 originalbytes
+originaldata
 origis
 origt
 Orost
@@ -3719,6 +3721,7 @@ tempreg
 TEMPSIZE
 ternars
 ternat
+tes
 testactual
 testclass
 TESTDATADIR
@@ -3785,6 +3788,7 @@ tlen
 tlf
 tli
 tlines
+tmap
 tmat
 tmax
 tmetadata
