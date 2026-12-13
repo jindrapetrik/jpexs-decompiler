@@ -27,11 +27,15 @@ import com.jpexs.decompiler.flash.abc.avm2.model.CallPropertyAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.ConvertAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.FindPropertyAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.FullMultinameAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.GetPropertyAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.InAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.InitPropertyAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.LocalRegAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.ReturnValueAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.SetLocalAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.ThrowAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.clauses.ForEachInAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.clauses.ForInAVM2Item;
 import com.jpexs.decompiler.flash.abc.types.ABCException;
 import com.jpexs.decompiler.flash.abc.types.InstanceInfo;
 import com.jpexs.decompiler.flash.abc.types.MethodBody;
@@ -43,9 +47,14 @@ import com.jpexs.decompiler.flash.abc.types.traits.TraitSlotConst;
 import com.jpexs.decompiler.flash.abc.types.traits.Traits;
 import com.jpexs.decompiler.flash.tags.DoABC2Tag;
 import com.jpexs.decompiler.graph.model.IfItem;
+import com.jpexs.decompiler.graph.model.BreakItem;
+import com.jpexs.decompiler.graph.model.ContinueItem;
+import com.jpexs.decompiler.graph.model.DefaultItem;
+import com.jpexs.decompiler.graph.model.LoopItem;
 import com.jpexs.decompiler.graph.model.PopItem;
 import com.jpexs.decompiler.graph.model.PushItem;
 import com.jpexs.decompiler.graph.model.SetTemporaryItem;
+import com.jpexs.decompiler.graph.model.SwitchItem;
 import com.jpexs.decompiler.graph.model.TemporaryItem;
 import com.jpexs.decompiler.graph.model.TernarOpItem;
 import com.jpexs.decompiler.graph.model.WhileItem;
@@ -61,6 +70,81 @@ import org.testng.annotations.Test;
 public class StackTemporaryResolverTest {
 
     private static final GraphTargetDialect DIALECT = AVM2GraphTargetDialect.INSTANCE;
+
+    @DataProvider
+    public Object[][] enumerationLoops() {
+        return new Object[][]{{false}, {true}};
+    }
+
+    private static LoopItem enumerationLoop(boolean each, GraphTargetItem target, GraphTargetItem collection, List<GraphTargetItem> commands) {
+        InAVM2Item expression = new InAVM2Item(null, null, target, collection);
+        Loop loop = new Loop(1, null, null);
+        return each ? new ForEachInAVM2Item(null, null, loop, expression, commands)
+                : new ForInAVM2Item(null, null, loop, expression, commands);
+    }
+
+    @Test(dataProvider = "enumerationLoops")
+    public void testEnumerationWithSwitchDoesNotBlockEarlierStackLoop(boolean each) {
+        PopItem counter = new PopItem(DIALECT, null, null);
+        PopItem value = new PopItem(DIALECT, null, null);
+        WhileItem loop = new WhileItem(DIALECT, null, null, new Loop(0, null, null),
+                new ArrayList<>(Collections.singletonList(counter)), new ArrayList<>(Arrays.asList(
+                        new SetLocalAVM2Item(null, null, 2, value, TypeItem.UNBOUNDED),
+                        new PushItem(DIALECT.valToItem(9)), new PushItem(DIALECT.valToItem(0)))));
+        SwitchItem dispatch = new SwitchItem(DIALECT, null, null, new Loop(2, null, null),
+                DIALECT.valToItem(0), Arrays.asList(DIALECT.valToItem(0), DIALECT.valToItem(1), new DefaultItem(DIALECT)),
+                Arrays.asList(new ArrayList<>(Collections.singletonList(new BreakItem(DIALECT, null, null, 2))),
+                        new ArrayList<>(Collections.singletonList(new ContinueItem(DIALECT, null, null, 1))),
+                        new ArrayList<>(Collections.singletonList(new BreakItem(DIALECT, null, null, 1)))), Arrays.asList(0, 1, 2));
+        LoopItem enumeration = enumerationLoop(each,
+                new LocalRegAVM2Item(null, null, 3, null, TypeItem.UNBOUNDED),
+                new LocalRegAVM2Item(null, null, 4, null, TypeItem.UNBOUNDED),
+                new ArrayList<>(Collections.singletonList(dispatch)));
+        List<GraphTargetItem> commands = new ArrayList<>(Arrays.asList(
+                new PushItem(DIALECT.valToItem(7)), new PushItem(DIALECT.valToItem(1)),
+                loop, new PopItem(DIALECT, null, null), enumeration));
+
+        StackTemporaryResolver.resolve(new Graph(DIALECT, null, Collections.emptyList(), 0), commands, new Reference<>(0), name -> false);
+
+        Assert.assertTrue(commands.get(0) instanceof SetTemporaryItem);
+        Assert.assertTrue(commands.get(1) instanceof SetTemporaryItem);
+        Assert.assertTrue(counter.resolvedValue instanceof TemporaryItem);
+        Assert.assertTrue(value.resolvedValue instanceof TemporaryItem);
+        Assert.assertFalse(commands.stream().anyMatch(StackTemporaryResolver::containsUnresolvedPop));
+        Assert.assertSame(commands.get(commands.size() - 1), enumeration);
+    }
+
+    @Test(dataProvider = "enumerationLoops")
+    public void testEnumerationCollectionIsConsumedOnceDespiteContinue(boolean each) {
+        GraphTargetItem collection = DIALECT.valToItem("collection");
+        PopItem readCollection = new PopItem(DIALECT, null, null);
+        LoopItem loop = enumerationLoop(each,
+                new LocalRegAVM2Item(null, null, 1, null, TypeItem.UNBOUNDED), readCollection,
+                new ArrayList<>(Collections.singletonList(new ContinueItem(DIALECT, null, null, 1))));
+        List<GraphTargetItem> commands = new ArrayList<>(Arrays.asList(new PushItem(collection), loop));
+
+        StackTemporaryResolver.resolve(new Graph(DIALECT, null, Collections.emptyList(), 0), commands, new Reference<>(0), name -> false);
+
+        Assert.assertEquals(commands.size(), 1);
+        Assert.assertSame(commands.get(0), loop);
+        Assert.assertSame(readCollection.resolvedValue, collection);
+    }
+
+    @Test(dataProvider = "enumerationLoops")
+    public void testEnumerationTargetConsumesStackOnEveryIteration(boolean each) {
+        PopItem receiver = new PopItem(DIALECT, null, null);
+        GraphTargetItem target = new GetPropertyAVM2Item(null, null, receiver,
+                new FullMultinameAVM2Item(true, null, null, 1, "field"), TypeItem.UNBOUNDED, TypeItem.UNBOUNDED, false);
+        LoopItem loop = enumerationLoop(each, target, DIALECT.valToItem("collection"), new ArrayList<>());
+        PushItem push = new PushItem(DIALECT.valToItem("receiver"));
+        List<GraphTargetItem> commands = new ArrayList<>(Arrays.asList(push, loop));
+
+        StackTemporaryResolver.resolve(new Graph(DIALECT, null, Collections.emptyList(), 0), commands, new Reference<>(0), name -> false);
+
+        // A single saved receiver cannot supply arbitrarily many iterations.
+        Assert.assertSame(commands.get(0), push);
+        Assert.assertNull(receiver.resolvedValue);
+    }
 
     @DataProvider
     public Object[][] propertyLookupPaths() {

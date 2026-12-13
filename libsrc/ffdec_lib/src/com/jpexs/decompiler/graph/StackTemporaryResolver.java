@@ -23,11 +23,14 @@ import com.jpexs.decompiler.flash.abc.avm2.model.ConvertAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.FindPropertyAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.FullMultinameAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.GetPropertyAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.InAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.InitPropertyAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.LocalRegAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.NullCoalesceAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.SetLocalAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.SetPropertyAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.clauses.ForEachInAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.clauses.ForInAVM2Item;
 import com.jpexs.decompiler.flash.action.model.DirectValueActionItem;
 import com.jpexs.decompiler.flash.action.model.FunctionActionItem;
 import com.jpexs.decompiler.flash.action.model.SetVariableActionItem;
@@ -94,6 +97,7 @@ public final class StackTemporaryResolver {
         int depth = -1;
         boolean unsupported;
         boolean usedAsValue;
+        boolean skipOperands;
 
         Step(GraphTargetItem item, List<GraphTargetItem> commands, int index, int rootIndex) {
             this.item = item;
@@ -204,6 +208,12 @@ public final class StackTemporaryResolver {
                 buildSwitch(step, (SwitchItem) item, next);
             } else if (item instanceof WhileItem || item instanceof DoWhileItem || item instanceof ForItem) {
                 step = buildLoop(step, (LoopItem) item, next);
+            } else if (item instanceof ForInAVM2Item) {
+                ForInAVM2Item loop = (ForInAVM2Item) item;
+                step = buildEnumerationLoop(step, loop.expression, loop.commands, next);
+            } else if (item instanceof ForEachInAVM2Item) {
+                ForEachInAVM2Item loop = (ForEachInAVM2Item) item;
+                step = buildEnumerationLoop(step, loop.expression, loop.commands, next);
             } else if (item instanceof BreakItem) {
                 long loop = ((BreakItem) item).loopId;
                 step.unsupported = !breaks.containsKey(loop);
@@ -290,6 +300,27 @@ public final class StackTemporaryResolver {
         return entry;
     }
 
+    private Step buildEnumerationLoop(Step step, InAVM2Item expression, List<GraphTargetItem> commands, Step next) {
+        LoopItem loop = (LoopItem) step.item;
+        breaks.put(loop.loop.id, next);
+        continues.put(loop.loop.id, step);
+        // The collection is evaluated once; only the target and body repeat.
+        step.skipOperands = true;
+        Step target = new Step(expression.object, step.commands, step.index, step.rootIndex);
+        target.usedAsValue = true;
+        target.unsupported = expression.object instanceof PushItem;
+        target.link(build(commands, step, step.rootIndex));
+        step.link(target);
+        step.link(next);
+        breaks.remove(loop.loop.id);
+        continues.remove(loop.loop.id);
+        Step collection = new Step(expression.collection, step.commands, step.index, step.rootIndex);
+        collection.usedAsValue = true;
+        collection.unsupported = expression.collection instanceof PushItem;
+        collection.link(step);
+        return collection;
+    }
+
     private boolean analyze(Step entry) {
         Deque<Step> pending = new ArrayDeque<>();
         Map<GraphTargetItem, StackValue> pushSources = new IdentityHashMap<>();
@@ -309,7 +340,7 @@ public final class StackTemporaryResolver {
                 if (!step.usedAsValue && depth > 0) {
                     discards.add(step);
                 }
-            } else if (item != null && !(item instanceof WhileItem)) {
+            } else if (item != null && !step.skipOperands && !(item instanceof WhileItem)) {
                 if (!collectPops(item, reads)) {
                     return false;
                 }
