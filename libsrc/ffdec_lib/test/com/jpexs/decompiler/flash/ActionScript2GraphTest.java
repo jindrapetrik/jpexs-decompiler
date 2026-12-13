@@ -65,6 +65,8 @@ public class ActionScript2GraphTest {
     @BeforeClass
     public void init() {
         Configuration.autoDeobfuscate.set(false);
+        Configuration.simplifyExpressions.set(false);
+        Configuration.autoRenameIdentifiers.set(false);
     }
     
     private String compileAndDecompile(String source) throws Exception {
@@ -73,6 +75,35 @@ public class ActionScript2GraphTest {
         ActionScript2Parser parser = new ActionScript2Parser(swf, tag);
         List<Action> compiledActions = parser.actionsFromString(source, Utf8Helper.charsetName);
         return decompile(swf, tag, compiledActions);
+    }
+
+    @DataProvider(name = "countedWhileLoops")
+    public Object[][] countedWhileLoops() {
+        List<Object[]> result = new ArrayList<>();
+        for (String operator : new String[]{"<", "<=", ">", ">="}) {
+            for (String update : new String[]{"a++", "a--", "++a", "--a", "a += 2", "a -= 2", "a += step", "a -= nextStep()"}) {
+                for (String declaration : new String[]{"", "var "}) {
+                    result.add(new Object[]{operator, update, declaration});
+                }
+            }
+        }
+        return result.toArray(new Object[0][]);
+    }
+
+    @Test(dataProvider = "countedWhileLoops")
+    public void testCountedWhileBecomesFor(String operator, String update, String declaration) throws Exception {
+        int start = operator.startsWith(">") ? 17 : 7;
+        String result = compileAndDecompile(declaration + "a = " + start + "; while(a " + operator + " 10) { trace(a); " + update + "; }");
+        Assert.assertEquals(result, "for(" + declaration + "a = " + start + "; a " + operator + " 10; " + update + ")\n{\n   trace(a);\n}");
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
+    @Test
+    public void testCountedWhileWithContinueStaysWhile() throws Exception {
+        String result = compileAndDecompile("var a = 7; while(a < 10) { trace(a); if(skip) { continue; } a++; }");
+        Assert.assertTrue(result.contains("while(a < 10)"), result);
+        Assert.assertFalse(result.contains("for("), result);
+        Assert.assertEquals(compileAndDecompile(result), result);
     }
 
     private String decompile(SWF swf, ASMSource tag, List<Action> compiledActions) throws Exception {
@@ -1014,11 +1045,11 @@ public class ActionScript2GraphTest {
                 + "Push \"i\", \"i\"\nGetVariable\nIncrement\nSetVariable\n"
                 + (pretest ? "Jump loop\n" : condition + "If loop\n")
                 + "done: Push \"after\"\nTrace\n";
-        String expected = "var i = 0;\n" + (pretest ? "while(i < count)" : "do") + "\n{\n"
+        String expected = (pretest ? "for(var i = 0; i < count; i++)" : "var i = 0;\ndo") + "\n{\n"
                 + "   first.onRelease = function()\n   {\n      trace(\"first callback\");\n   };\n"
                 + "   trace(\"between\");\n"
                 + "   second.onRelease = function()\n   {\n      trace(\"second callback\");\n   };\n"
-                + "   i++;\n}\n" + (pretest ? "" : "while(i < count);\n") + "trace(\"after\");";
+                + (pretest ? "" : "   i++;\n") + "}\n" + (pretest ? "" : "while(i < count);\n") + "trace(\"after\");";
         String result = decompilePcode(pcode);
         Assert.assertEquals(result, expected);
         Assert.assertEquals(compileAndDecompile(result), expected);

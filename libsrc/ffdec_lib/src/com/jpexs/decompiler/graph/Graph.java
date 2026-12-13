@@ -3095,6 +3095,8 @@ public class Graph {
             }
         }
 
+        detectCountedForLoops(list);
+
         //For detection based on debug line information
         boolean[] toDelete = new boolean[list.size()];
         for (int i = 0; i < list.size(); i++) {
@@ -3106,7 +3108,7 @@ public class Graph {
             if (itemI instanceof ForItem) {
                 ForItem fori = (ForItem) itemI;
                 int exprLine = fori.getLine();
-                if (exprLine > 0) {
+                if (exprLine > 0 && fori.firstCommands.isEmpty()) {
                     List<GraphTargetItem> forFirstCommands = new ArrayList<>();
                     for (int j = i - 1; j >= 0; j--) {
                         if (list.get(j).getLine() == exprLine && !(list.get(j) instanceof LoopItem /*to avoid recursion and StackOverflow*/)) {
@@ -3123,6 +3125,11 @@ public class Graph {
 
             if (itemI instanceof WhileItem) {
                 WhileItem whi = (WhileItem) itemI;
+                List<List<GraphTargetItem>> continues = new ArrayList<>();
+                getContinuesCommands(whi.commands, continues, whi.loop.id);
+                if (!continues.isEmpty()) {
+                    continue;
+                }
                 int whileExprLine = whi.getLine();
                 if (whileExprLine > 0) {
                     List<GraphTargetItem> forFirstCommands = new ArrayList<>();
@@ -3169,6 +3176,56 @@ public class Graph {
             if (toDelete[i]) {
                 list.remove(i);
             }
+        }
+    }
+
+    /**
+     * Recognizes counted loops when debug lines do not rule out a for header.
+     *
+     * @param list Commands to process
+     */
+    private void detectCountedForLoops(List<GraphTargetItem> list) {
+        for (int i = 1; i < list.size(); i++) {
+            if (!(list.get(i) instanceof WhileItem)) {
+                continue;
+            }
+            WhileItem loop = (WhileItem) list.get(i);
+            if (loop.expression.size() != 1 || loop.commands.isEmpty()
+                    || !(loop.expression.get(0) instanceof BinaryOpItem)) {
+                continue;
+            }
+            BinaryOpItem condition = (BinaryOpItem) loop.expression.get(0);
+            String operator = condition.getOperator();
+            if (!"<".equals(operator) && !"<=".equals(operator)
+                    && !">".equals(operator) && !">=".equals(operator)) {
+                continue;
+            }
+            GraphTargetItem initializer = list.get(i - 1);
+            GraphTargetItem update = loop.commands.get(loop.commands.size() - 1);
+            int initializerLine = initializer.getLine();
+            int conditionLine = loop.getLine();
+            int updateLine = update.getLine();
+            if ((initializerLine > 0 && conditionLine > 0 && initializerLine != conditionLine)
+                    || (updateLine > 0 && conditionLine > 0 && updateLine != conditionLine)
+                    || (initializerLine > 0 && updateLine > 0 && initializerLine != updateLine)) {
+                continue;
+            }
+            if (!dialect.isForLoopCounter(initializer, condition.leftSide, update)
+                    && !dialect.isForLoopCounter(initializer, condition.rightSide, update)) {
+                continue;
+            }
+            List<List<GraphTargetItem>> continues = new ArrayList<>();
+            getContinuesCommands(loop.commands, continues, loop.loop.id);
+            if (!continues.isEmpty()) {
+                // A while continue skips the update; a for continue executes it.
+                continue;
+            }
+            loop.commands.remove(loop.commands.size() - 1);
+            list.set(i, new ForItem(dialect, loop.getSrc(), loop.getLineStartItem(), loop.loop,
+                    new ArrayList<>(Collections.singletonList(initializer)), condition,
+                    new ArrayList<>(Collections.singletonList(update)), loop.commands));
+            list.remove(i - 1);
+            i--;
         }
     }
 
