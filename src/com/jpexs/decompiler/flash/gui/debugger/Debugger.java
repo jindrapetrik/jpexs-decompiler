@@ -303,6 +303,7 @@ public class Debugger {
                                 logger.finer("reading bytes...");
                                 byte[] inputBytes = readBytes(is);
 
+                                logger.log(Level.FINER, "input length = {0}", inputBytes.length);
                                 logger.finer("checking listeners for data...");
                                 boolean modifyDataFound = false;
                                 for (DebugListener l : listeners) {

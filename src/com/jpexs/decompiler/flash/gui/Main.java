@@ -53,6 +53,7 @@ import com.jpexs.decompiler.flash.gfx.GfxConvertor;
 import com.jpexs.decompiler.flash.gui.debugger.DebugAdapter;
 import com.jpexs.decompiler.flash.gui.debugger.DebugLoaderDataModified;
 import com.jpexs.decompiler.flash.gui.debugger.DebuggerTools;
+import com.jpexs.decompiler.flash.gui.debugger.OriginalSwfData;
 import com.jpexs.decompiler.flash.gui.jna.platform.win32.Advapi32Util;
 import com.jpexs.decompiler.flash.gui.jna.platform.win32.Kernel32;
 import com.jpexs.decompiler.flash.gui.jna.platform.win32.WinReg;
@@ -730,6 +731,10 @@ public class Main {
     }
 
     private static void prepareSwf(String swfHash, SwfPreparation prep, File toPrepareFile, File origFile, File tempFilesDir, List<File> tempFiles) throws IOException, InterruptedException {
+        prepareSwf(swfHash, prep, toPrepareFile, origFile, tempFilesDir, tempFiles, null);
+    }
+
+    private static void prepareSwf(String swfHash, SwfPreparation prep, File toPrepareFile, File origFile, File tempFilesDir, List<File> tempFiles, byte[] originalData) throws IOException, InterruptedException {
         SWF instrSWF = null;
         String origHash = swfHash;
         try (FileInputStream fis = new FileInputStream(toPrepareFile)) {
@@ -738,6 +743,9 @@ public class Main {
             logger.log(Level.SEVERE, null, ex);
         }
         if (instrSWF != null) {
+            if (Configuration.autoOpenLoadedSWFs.get()) {
+                OriginalSwfData.inject(instrSWF, originalData == null ? instrSWF.originalUncompressedData : originalData);
+            }
             if (origFile != null) {
                 for (Tag t : instrSWF.getTags()) {
                     if (t instanceof ImportTag) {
@@ -790,7 +798,7 @@ public class Main {
         try (OutputStream fos = new BufferedOutputStream(new FileOutputStream(fTempFile))) {
             swfToSave.saveTo(fos, false, swf.gfx);
         }
-        prepareSwf(getSwfHash(swf), new SwfDebugPrepare(doPCode), fTempFile, swf.getFile() == null ? null : new File(swf.getFile()), tempRunDir, tempFiles);
+        prepareSwf(getSwfHash(swf), new SwfDebugPrepare(doPCode), fTempFile, swf.getFile() == null ? null : new File(swf.getFile()), tempRunDir, tempFiles, swf.originalUncompressedData);
     }
 
     private static File createTempFileInDir(File tempFilesDir, String prefix, String suffix) throws IOException {
@@ -854,7 +862,7 @@ public class Main {
                 swfToSave.saveTo(fos, false, swf.gfx);
             }
 
-            prepareSwf(getSwfHash(swf), new SwfRunPrepare(), tempFile, swf.getFile() == null ? null : new File(swf.getFile()), tempRunDir, tempFiles);
+            prepareSwf(getSwfHash(swf), new SwfRunPrepare(), tempFile, swf.getFile() == null ? null : new File(swf.getFile()), tempRunDir, tempFiles, swf.originalUncompressedData);
 
         } catch (IOException ex) {
             return;
@@ -1014,7 +1022,7 @@ public class Main {
                     try (OutputStream fos = new BufferedOutputStream(new FileOutputStream(fTempFile))) {
                         swfToSave.saveTo(fos, false, swf.gfx);
                     }
-                    prepareSwf(getSwfHash(swf), new SwfDebugPrepare(doPCode), fTempFile, swf.getFile() == null ? null : new File(swf.getFile()), tempRunDir, tempFiles);
+                    prepareSwf(getSwfHash(swf), new SwfDebugPrepare(doPCode), fTempFile, swf.getFile() == null ? null : new File(swf.getFile()), tempRunDir, tempFiles, swf.originalUncompressedData);
                     return null;
                 }
 
@@ -3275,6 +3283,7 @@ public class Main {
                     }
                     String signature = new String(inputData, 0, 3, Utf8Helper.charset);
                     if (!SWF.swfSignatures.contains(signature)) {
+                        Logger.getLogger(Main.class.getName()).log(Level.FINE, "Not a SWF, writing inputData");
                         modifiedListener.dataModified(inputData);
                         return;
                     }
