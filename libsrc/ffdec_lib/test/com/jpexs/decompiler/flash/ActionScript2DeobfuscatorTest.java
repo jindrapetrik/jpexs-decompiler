@@ -672,7 +672,7 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
     @Test(dataProvider = "liveLoopBodies")
     public void testFirstIterationOfLiveLoopIsNotPeeled(String body, String source) throws Exception {
         String result = decompilePCode(liveLoop(body));
-        Assert.assertEquals(result, "i = 0;\nwhile(i < 4)\n{\n   " + source + "\n   i++;\n}");
+        Assert.assertEquals(result, "for(i = 0; i < 4; i++)\n{\n   " + source + "\n}");
         Assert.assertEquals(recompile(result).trim().replace("\r\n", "\n"), result);
     }
 
@@ -687,7 +687,7 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
     @Test(dataProvider = "liveLoopBodies")
     public void testForwardEntryToLiveLoopConditionIsNotPeeled(String body, String source) throws Exception {
         String result = decompilePCode(loopWithForwardConditionEntry("Push \"clip\", \"i\"\nGetVariable\nAdd2\n" + body));
-        Assert.assertEquals(result, "i = 0;\nwhile(i < 4)\n{\n   " + source + "\n   i++;\n}");
+        Assert.assertEquals(result, "for(i = 0; i < 4; i++)\n{\n   " + source + "\n}");
         Assert.assertEquals(recompile(result).trim().replace("\r\n", "\n"), result);
     }
 
@@ -696,8 +696,8 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
         String body = "Push \"_root.items.item_\", \"i\"\nGetVariable\nToString\nAdd2\nGetVariable\n"
                 + "Push \"_visible\"\nGetMember\nIf visible\nPush \"allVisible\", false\nSetVariable\nvisible:\n";
         String result = decompilePCode(loopWithForwardConditionEntry(body));
-        Assert.assertEquals(result, "i = 0;\nwhile(i < 4)\n{\n"
-                + "   if(!eval(\"_root.items.item_\" + String(i))._visible)\n   {\n      allVisible = false;\n   }\n   i++;\n}");
+        Assert.assertEquals(result, "for(i = 0; i < 4; i++)\n{\n"
+                + "   if(!eval(\"_root.items.item_\" + String(i))._visible)\n   {\n      allVisible = false;\n   }\n}");
         Assert.assertEquals(recompile(result).trim().replace("\r\n", "\n"), result);
     }
 
@@ -727,7 +727,7 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
                 + "print: Trace\nPush \"i\", \"i\"\nGetVariable\nIncrement\nSetVariable\nJump loop\n"
                 + "done: Push \"after\"\nTrace\nEnd\n";
         String result = decompilePCode(pcode);
-        Assert.assertEquals(result, "i = 0;\nwhile(i < limit)\n{\n   trace(i);\n   i++;\n}\ntrace(\"after\");");
+        Assert.assertEquals(result, "for(i = 0; i < limit; i++)\n{\n   trace(i);\n}\ntrace(\"after\");");
         Assert.assertEquals(recompile(result).trim().replace("\r\n", "\n"), result);
 
         ActionList cleaned = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
@@ -771,7 +771,8 @@ public class ActionScript2DeobfuscatorTest extends ActionScript2TestBase {
         String pcode = new String(Files.readAllBytes(Paths.get("testdata/as2_deobfuscation/constant_pool_grid.pcode")), StandardCharsets.UTF_8);
         String result = decompilePCode(pcode);
         Assert.assertFalse(result.contains("§§"), result);
-        Assert.assertEquals(result.split("while\\(", -1).length - 1, 2, result);
+        Assert.assertTrue(result.contains("for(row = 1; row <= 20; row++)"), result);
+        Assert.assertTrue(result.contains("for(column = 1; column <= 20; column++)"), result);
         Assert.assertTrue(result.contains("_root.active = 1;"), result);
         Assert.assertTrue(result.contains("_root.refresh();"), result);
     }
