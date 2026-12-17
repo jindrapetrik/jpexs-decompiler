@@ -13,6 +13,7 @@ import com.jpexs.decompiler.flash.tags.PlaceObject2Tag;
 import com.jpexs.decompiler.flash.tags.Tag;
 import com.jpexs.decompiler.flash.tags.base.DepthTag;
 import com.jpexs.decompiler.flash.tags.base.PlaceObjectTypeTag;
+import com.jpexs.decompiler.flash.tags.base.RemoveTag;
 import com.jpexs.decompiler.flash.timeline.DepthState;
 import com.jpexs.decompiler.flash.timeline.Frame;
 import com.jpexs.decompiler.flash.timeline.Timeline;
@@ -86,8 +87,14 @@ public final class TweenCreation {
 
         for (int frameIndex = sourceFrame + 1; frameIndex < timeline.getFrameCount(); frameIndex++) {
             Frame frame = timeline.getFrame(frameIndex);
+            boolean removed = false;
             for (Tag tag : frame.innerTags) {
                 if (!(tag instanceof DepthTag) || ((DepthTag) tag).getDepth() != depth) {
+                    continue;
+                }
+                // Clear Keyframe can rebuild the next key as a removal and placement in one frame.
+                if (tag instanceof RemoveTag) {
+                    removed = true;
                     continue;
                 }
                 if (!(tag instanceof PlaceObjectTypeTag) || frameIndex == sourceFrame + 1) {
@@ -96,7 +103,7 @@ public final class TweenCreation {
 
                 PlaceObjectTypeTag candidate = (PlaceObjectTypeTag) tag;
                 boolean sameCharacter = candidate.getCharacterId() == sourceState.characterId;
-                boolean moveWithoutCharacter = candidate.flagMove() && candidate.getCharacterId() == -1;
+                boolean moveWithoutCharacter = !removed && candidate.flagMove() && candidate.getCharacterId() == -1;
                 if (!sameCharacter && !moveWithoutCharacter) {
                     return null;
                 }
@@ -118,6 +125,9 @@ public final class TweenCreation {
                         targetState.matrix == null ? new MATRIX() : new MATRIX(targetState.matrix),
                         startColorTransform, endColorTransform, tweenColorTransform,
                         startRatio, endRatio, tweenRatio);
+            }
+            if (removed) {
+                return null;
             }
         }
         return null;
