@@ -51,5 +51,7 @@ mkdir -p ./AppDir/opt
 cp -a jbr*/ ./AppDir/opt/jbr
 ln -sfn ../opt/jbr/bin/java ./AppDir/bin/java
 
+cp -a /usr/share/java/ffdec/ffdec.jar /usr/share/java/ffdec/lib ./AppDir/bin/
+
 # Turn AppDir into AppImage
 ./quick-sharun --make-appimage
