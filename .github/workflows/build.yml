@@ -893,6 +893,63 @@ jobs:
         with:
           name: signed_msi
           path: releases/ffdec_${{ needs.compute-version.outputs.verShort }}.msi
+  appimage:
+    name: Build AppImage
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    needs:
+      - compute-version
+    if: needs.compute-version.outputs.doRelease == 'true'
+    steps:
+      - name: Install base dependencies
+        run: |
+          pacman -Syu --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm base-devel sudo wget patchelf xorg-server-xvfb git curl
+
+      - name: Create build user
+        run: |
+          useradd -m builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Fix permissions
+        run: chown -R builder:builder .
+
+      - name: Build package
+        run: |
+          sudo -u builder bash -lc 'cd cicd_scripts/git && makepkg -p PKGBUILD -fs --noconfirm'
+
+      - name: Install package
+        run: pacman --noconfirm -U cicd_scripts/git/*.pkg.tar.zst
+
+      - name: Build AppImage
+        env:
+          FFDEC_VERSION: ${{ needs.compute-version.outputs.verShort }}
+        run: |
+          set -eu
+          mkdir -p releases
+          cd cicd_scripts
+          chmod +x build_appimage.sh
+          FFDEC_VERSION="$FFDEC_VERSION" OUTPATH="$GITHUB_WORKSPACE/releases" OUTNAME="ffdec_${FFDEC_VERSION}.AppImage" ./build_appimage.sh
+          chmod 755 "$GITHUB_WORKSPACE/releases/ffdec_${FFDEC_VERSION}.AppImage"
+
+      - name: Test AppImage
+        env:
+          FFDEC_VERSION: ${{ needs.compute-version.outputs.verShort }}
+        run: |
+          set -eu
+          "./releases/ffdec_${FFDEC_VERSION}.AppImage" --appimage-extract-and-run -help > "$RUNNER_TEMP/ffdec-appimage-help.txt"
+          grep -F 'JPEXS Free Flash Decompiler' "$RUNNER_TEMP/ffdec-appimage-help.txt"
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: releases/*.AppImage
+
   packages:
     name: Create packages
     runs-on: ubuntu-latest
@@ -903,7 +960,8 @@ jobs:
       - compute-version 
       - build
       - exe
-      - sign_and_msi      
+      - sign_and_msi
+      - appimage
     if: needs.compute-version.outputs.doRelease == 'true'
     steps:
     - name: Checkout
@@ -952,6 +1010,12 @@ jobs:
       uses: actions/download-artifact@v8
       with:
         name: signed_msi
+        path: releases/
+
+    - name: Download AppImage artifact
+      uses: actions/download-artifact@v8
+      with:
+        name: appimage
         path: releases/
           
     - name: Set up JDK
@@ -1008,32 +1072,6 @@ jobs:
     - name: Create packages
       run: ant new-version-set release-no-dist
 
-    - name: Create and test AppImage
-      env:
-        FFDEC_VERSION: ${{ needs.compute-version.outputs.verShort }}
-      run: |
-        set -eu
-        mkdir -p releases
-        docker run --rm \
-          -e FFDEC_VERSION="$FFDEC_VERSION" \
-          -v "$PWD:/work" -w /work \
-          archlinux:latest bash -lc '
-            set -eu
-            pacman -Syu --noconfirm archlinux-keyring
-            pacman -Syu --noconfirm base-devel sudo wget patchelf xorg-server-xvfb git curl
-            useradd -m builder || true
-            echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
-            chown -R builder:builder /work
-            sudo -u builder bash -lc "cd /work/cicd_scripts/git && makepkg -p PKGBUILD -fs --noconfirm"
-            pacman --noconfirm -U /work/cicd_scripts/git/*.pkg.tar.zst
-            cd /work/cicd_scripts
-            chmod +x build_appimage.sh
-            FFDEC_VERSION="$FFDEC_VERSION" OUTPATH=/work/releases OUTNAME="ffdec_${FFDEC_VERSION}.AppImage" ./build_appimage.sh
-            chmod 755 "/work/releases/ffdec_${FFDEC_VERSION}.AppImage"
-          '
-        "./releases/ffdec_${FFDEC_VERSION}.AppImage" --appimage-extract-and-run -help > "$RUNNER_TEMP/ffdec-appimage-help.txt"
-        grep -F 'JPEXS Free Flash Decompiler' "$RUNNER_TEMP/ffdec-appimage-help.txt"
-    
     - name: Upload packages
       uses: actions/upload-artifact@v7
       with:
