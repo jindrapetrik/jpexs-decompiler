@@ -44,7 +44,12 @@ build() {
   sed -E -i -e 's/(name="version.minor" value=")0(")/\1'"$minor"'\2/g'       build.xml
   sed -E -i -e 's/(name="version.release" value=")0(")/\1'"$release"'\2/g'   build.xml
   sed -E -i -e 's/(name="version.debug" value=")true(")/\1false\2/g'         build.xml
-  ant build
+  if [ "${CI:-0}" = "1" ]; then
+    mkdir -p dist
+    cp -r "$CI_DIST_DIR"/* dist/
+  else
+    ant build
+  fi
 }
 
 check() {

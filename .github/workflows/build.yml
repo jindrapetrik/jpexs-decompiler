@@ -900,6 +900,7 @@ jobs:
       image: archlinux:latest
     needs:
       - compute-version
+      - build
     if: needs.compute-version.outputs.doRelease == 'true'
     steps:
       - name: Install base dependencies
@@ -918,9 +919,17 @@ jobs:
       - name: Fix permissions
         run: chown -R builder:builder .
 
+      - name: Download pre-built dist from CI
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: ci-dist
+
       - name: Build package
+        env:
+          CI_DIST_DIR: ${{ github.workspace }}/ci-dist
         run: |
-          sudo -u builder bash -lc 'cd cicd_scripts/git && makepkg -p PKGBUILD -fs --noconfirm'
+          sudo -u builder env CI=1 CI_DIST_DIR="$CI_DIST_DIR" bash -lc 'cd cicd_scripts/git && makepkg -p PKGBUILD -fs --noconfirm'
 
       - name: Install package
         run: pacman --noconfirm -U cicd_scripts/git/*.pkg.tar.zst
