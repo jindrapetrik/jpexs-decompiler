@@ -47,10 +47,8 @@ tar -xzf jbr-*.tar.gz
 	/usr/share/java/ffdec/ffdec.jar
 
 # Bundle jbr (passing the path to sharun doesn't bundle it properly)
-JBR_DIR=$(echo ./jbr-*)
-[ -d "$JBR_DIR" ] || { echo "JBR directory not found"; exit 1; }
 mkdir -p ./AppDir/opt
-cp -a "$JBR_DIR" ./AppDir/opt/jbr
+cp -a jbr*/ ./AppDir/opt/jbr
 ln -sfn ../opt/jbr/bin/java ./AppDir/bin/java
 
 # Turn AppDir into AppImage
