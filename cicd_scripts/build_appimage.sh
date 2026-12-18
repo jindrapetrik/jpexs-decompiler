@@ -6,13 +6,13 @@ ARCH=$(uname -m)
 [[ "$ARCH" == "x86_64" ]] && ARCH=x64
 [[ "$ARCH" == "aarch64" ]] && ARCH=aarch64
 
-VERSION=$(pacman -Q ffdec-git | awk '{print $2; exit}')
+VERSION=${FFDEC_VERSION:-$(pacman -Q ffdec-git | awk '{print $2; exit}')}
 export ARCH VERSION
 
 SHARUN="https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/refs/heads/main/useful-tools/quick-sharun.sh"
 
-export OUTPATH=./dist
-export OUTNAME="ffdec_${VERSION}-${ARCH}.AppImage"
+export OUTPATH=${OUTPATH:-./dist}
+export OUTNAME=${OUTNAME:-"ffdec_${VERSION}-${ARCH}.AppImage"}
 
 export ADD_HOOKS="self-updater.bg.hook"
 #export UPINFO="gh-releases-zsync|${GITHUB_REPOSITORY%/*}|${GITHUB_REPOSITORY#*/}|latest|*$ARCH.AppImage.zsync"
@@ -20,7 +20,7 @@ export ICON=/usr/share/pixmaps/ffdec.png
 export DESKTOP=/usr/share/applications/ffdec.desktop
 
 #Remove leftovers
-rm -rf AppDir dist
+rm -rf AppDir "$OUTPATH"
 
 # ADD LIBRARIES
 wget --retry-connrefused --tries=30 "$SHARUN" -O ./quick-sharun

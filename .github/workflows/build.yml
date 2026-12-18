@@ -1008,29 +1008,29 @@ jobs:
     - name: Create packages
       run: ant new-version-set release-no-dist
 
-    - name: Set up Temurin JRE for AppImage
-      id: appimage-jre
-      uses: actions/setup-java@v5
-      with:
-        distribution: temurin
-        architecture: x64
-        java-version: '21'
-        java-package: jre
-        check-latest: true
-
     - name: Create and test AppImage
       env:
-        APPIMAGE_JRE: ${{ steps.appimage-jre.outputs.path }}
         FFDEC_VERSION: ${{ needs.compute-version.outputs.verShort }}
       run: |
-        sudo apt-get install -y -qq desktop-file-utils appstream
-        appimagetool="$RUNNER_TEMP/appimagetool-x86_64.AppImage"
-        curl --fail --silent --show-error --location --retry 3 \
-          https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
-          --output "$appimagetool"
-        echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $appimagetool" | sha256sum --check
-        chmod +x "$appimagetool"
-        ant -Dappimage.jre.dir="$APPIMAGE_JRE" -Dappimage.tool="$appimagetool" new-version-set appimage
+        set -eu
+        mkdir -p releases
+        docker run --rm \
+          -e FFDEC_VERSION="$FFDEC_VERSION" \
+          -v "$PWD:/work" -w /work \
+          archlinux:latest bash -lc '
+            set -eu
+            pacman -Syu --noconfirm archlinux-keyring
+            pacman -Syu --noconfirm base-devel sudo wget patchelf xorg-server-xvfb git curl
+            useradd -m builder || true
+            echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+            chown -R builder:builder /work
+            sudo -u builder bash -lc "cd /work/cicd_scripts/git && makepkg -p PKGBUILD -fs --noconfirm"
+            pacman --noconfirm -U /work/cicd_scripts/git/*.pkg.tar.zst
+            cd /work/cicd_scripts
+            chmod +x build_appimage.sh
+            FFDEC_VERSION="$FFDEC_VERSION" OUTPATH=/work/releases OUTNAME="ffdec_${FFDEC_VERSION}.AppImage" ./build_appimage.sh
+            chmod 755 "/work/releases/ffdec_${FFDEC_VERSION}.AppImage"
+          '
         "./releases/ffdec_${FFDEC_VERSION}.AppImage" --appimage-extract-and-run -help > "$RUNNER_TEMP/ffdec-appimage-help.txt"
         grep -F 'JPEXS Free Flash Decompiler' "$RUNNER_TEMP/ffdec-appimage-help.txt"
     
