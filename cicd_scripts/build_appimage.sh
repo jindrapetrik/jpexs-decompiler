@@ -3,11 +3,13 @@
 set -eu
 
 ARCH=$(uname -m)
+[[ "$ARCH" == "x86_64" ]] && ARCH=x64
+[[ "$ARCH" == "aarch64" ]] && ARCH=aarch64
+
 VERSION=$(pacman -Q ffdec-git | awk '{print $2; exit}')
 export ARCH VERSION
 
 SHARUN="https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/refs/heads/main/useful-tools/quick-sharun.sh"
-DEBLOATED_PKGS="https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/refs/heads/main/useful-tools/get-debloated-pkgs.sh"
 
 export OUTPATH=./dist
 export OUTNAME="ffdec_${VERSION}-${ARCH}.AppImage"
@@ -24,22 +26,16 @@ rm -rf AppDir dist
 wget --retry-connrefused --tries=30 "$SHARUN" -O ./quick-sharun
 chmod +x ./quick-sharun
 
-# Download & extract jetbrains runtime
-ARCH=$(uname -m)
-[[ "$ARCH" == "x86_64" ]] && ARCH=x64
-[[ "$ARCH" == "aarch64" ]] && ARCH=aarch64
-
-URL=$(curl -fsSL https://api.github.com/repos/JetBrains/JetBrainsRuntime/releases/latest |
-    jq -r '.body' |
-    grep -oE "\]\(https?://[^)]*linux-${ARCH}[^)]*\.tar\.gz\)" |
+# Download & extract latest JetBrains Runtime
+URL=$(curl -fsSL https://github.com/JetBrains/JetBrainsRuntime/releases/latest |
+    grep -oE 'href="https://cache-redirector\.jetbrains\.com/[^"]*linux-'"$ARCH"'[^"]*\.tar\.gz"' |
     head -n1 |
-    sed 's/^](//; s/)$//')
+    cut -d '"' -f2)
 
 [[ -n "$URL" ]] || { echo "JBR archive not found for linux-$ARCH"; exit 1; }
 
-curl -fL "$URL" -O
-
-tar -xzf jbr-*.tar.gz
+curl -fL "$URL" -o jbr.tar.gz
+tar -xzf jbr.tar.gz
 
 # Deploy dependencies
 ./quick-sharun \
