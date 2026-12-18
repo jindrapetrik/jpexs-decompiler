@@ -73,6 +73,9 @@ public class TranslateStack extends Stack<GraphTargetItem> {
     
     //Used by deobfuscation
     public boolean doNoPushItemsToOutput = false;
+
+    /** A with/try graph ending normally does not end its enclosing stack scope. */
+    public boolean preserveStackOnScriptEnd = false;
     
     @Override
     public synchronized Object clone() {
@@ -391,13 +394,13 @@ public class TranslateStack extends Stack<GraphTargetItem> {
         int clen = output.size();
         boolean isExit = false;
 
-        if (!outputQueue.isEmpty() && outputQueue.get(outputQueue.size() - 1) instanceof ExitItem) {
+        if (!outputQueue.isEmpty() && discardsStack(outputQueue.get(outputQueue.size() - 1))) {
             isExit = true;
         }
         if (clen > 0) {
             if (output.get(clen - 1) instanceof ScriptEndItem) {
                 clen--;
-                isExit = true;
+                isExit |= !preserveStackOnScriptEnd;
             }
         }
         if (clen > 0) {
@@ -440,6 +443,10 @@ public class TranslateStack extends Stack<GraphTargetItem> {
 
         output.addAll(outputQueue);
         outputQueue.clear();
+    }
+
+    private boolean discardsStack(GraphTargetItem item) {
+        return item instanceof ExitItem && !(preserveStackOnScriptEnd && item instanceof ScriptEndItem);
     }
 
     public void allowSwap(List<GraphTargetItem> output) {

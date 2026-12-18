@@ -85,7 +85,7 @@ package tests
                      pushfalse
                      convert_b
                      setlocal2
-                     getlex Multiname("NaN",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestOperations"),ProtectedNamespace("tests:TestOperations"),StaticProtectedNs("tests:TestOperations"),PrivateNamespace("TestOperations.as$0")])
+                     pushnan
                      convert_d
                      setlocal3
                      pushundefined
@@ -172,12 +172,12 @@ package tests
                      convert_b
                      setlocal2
                      getlocal 11
-                     iffalse ofs00ec
+                     iffalse ofs00eb
                      getlocal 9
-                     jump ofs00ee
-            ofs00ec:
+                     jump ofs00ed
+            ofs00eb:
                      getlocal 10
-            ofs00ee:
+            ofs00ed:
                      convert_d
                      setlocal3
                      getlocal 9
@@ -259,18 +259,18 @@ package tests
                      setlocal2
                      getlocal 11
                      dup
-                     iffalse ofs0165
+                     iffalse ofs0164
                      pop
                      getlocal 12
-            ofs0165:
+            ofs0164:
                      convert_b
                      setlocal2
                      getlocal 11
                      dup
-                     iftrue ofs0171
+                     iftrue ofs0170
                      pop
                      getlocal 12
-            ofs0171:
+            ofs0170:
                      convert_b
                      setlocal2
                      getlocal 9
@@ -369,18 +369,18 @@ package tests
                      setlocal3
                      getlocal2
                      dup
-                     iffalse ofs01f8
+                     iffalse ofs01f7
                      pop
                      getlocal 11
-            ofs01f8:
+            ofs01f7:
                      convert_b
                      setlocal2
                      getlocal2
                      dup
-                     iftrue ofs0203
+                     iftrue ofs0202
                      pop
                      getlocal 11
-            ofs0203:
+            ofs0202:
                      convert_b
                      setlocal2
                      getlocal 6

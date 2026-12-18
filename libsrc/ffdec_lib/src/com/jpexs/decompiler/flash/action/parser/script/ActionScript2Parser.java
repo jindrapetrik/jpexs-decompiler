@@ -268,7 +268,7 @@ public class ActionScript2Parser {
      * SWF
      */
     private SWF swf;
-    
+
     /**
      * SWF profile
      */
@@ -551,11 +551,11 @@ public class ActionScript2Parser {
 
         return null;
     }
-    
+
     private void fetchGettersSetters(List<String> parts, Set<String> superGetProperties, Set<String> superSetProperties) {
         if (parts == null) {
             return;
-        }         
+        }
         String fullExtendsName = String.join(".", parts);
 
         String clsName = parts.remove(parts.size() - 1);
@@ -571,7 +571,7 @@ public class ActionScript2Parser {
         if (extendsAsm == null) {
             return;
         }
-        
+
         List<GraphTargetItem> list = extendsAsm.getActionsToTree();
         for (GraphTargetItem it2 : list) {
             if (it2 instanceof ClassActionItem) {
@@ -595,7 +595,7 @@ public class ActionScript2Parser {
                     fetchGettersSetters(getMembersPath(cai.extendsOp), superGetProperties, superSetProperties);
                 }
             }
-        }        
+        }
     }
 
     private GraphTargetItem traits(boolean isInterface, GraphTargetItem nameStr, GraphTargetItem extendsStr, List<GraphTargetItem> implementsStr, List<VariableActionItem> variables, List<FunctionActionItem> functions, boolean inTellTarget, Reference<Boolean> hasEval) throws IOException, ActionParseException, InterruptedException {
@@ -608,7 +608,7 @@ public class ActionScript2Parser {
         if (extendsStr != null) {
             fetchGettersSetters(getMembersPath(extendsStr), superGetProperties, superSetProperties);
         }
-        
+
         thisGetProperties.addAll(superGetProperties);
         thisSetProperties.addAll(superSetProperties);
 
@@ -845,7 +845,7 @@ public class ActionScript2Parser {
                         }
                     }
                 }
-                
+
                 if (si instanceof DeleteActionItem) {
                     DeleteActionItem d = (DeleteActionItem) si;
                     if (d.propertyName instanceof DirectValueActionItem
@@ -2453,10 +2453,17 @@ public class ActionScript2Parser {
             case IDENTIFIER:
             case THIS:
             case SUPER:
-                Reference<Boolean> allowMemberOrCallRef = new Reference<>(allowMemberOrCall);
-                ret = handleVariable(s, ret, variables, allowMemberOrCallRef, inWith, inFunction, inMethod, inTellTarget, functions, hasEval);
-                allowMemberOrCall = allowMemberOrCallRef.getVal();
-
+                if ("NaN".equals((String) s.value)) {
+                    ret = new DirectValueActionItem(Double.NaN);
+                    allowMemberOrCall = true;
+                } else if ("Infinity".equals((String) s.value)) {
+                    ret = new DirectValueActionItem(Double.POSITIVE_INFINITY);
+                    allowMemberOrCall = true;
+                } else {
+                    Reference<Boolean> allowMemberOrCallRef = new Reference<>(allowMemberOrCall);
+                    ret = handleVariable(s, ret, variables, allowMemberOrCallRef, inWith, inFunction, inMethod, inTellTarget, functions, hasEval);
+                    allowMemberOrCall = allowMemberOrCallRef.getVal();
+                }
                 break;
             default:
 

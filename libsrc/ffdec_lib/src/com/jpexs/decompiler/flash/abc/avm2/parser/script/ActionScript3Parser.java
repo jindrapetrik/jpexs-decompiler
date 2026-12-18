@@ -40,6 +40,7 @@ import com.jpexs.decompiler.flash.abc.avm2.model.InAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.InitVectorAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.IntegerValueAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.LocalRegAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.NameSpaceAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.NameValuePair;
 import com.jpexs.decompiler.flash.abc.avm2.model.NewActivationAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.NewArrayAVM2Item;
@@ -95,6 +96,7 @@ import com.jpexs.decompiler.flash.abc.types.MethodBody;
 import com.jpexs.decompiler.flash.abc.types.Namespace;
 import com.jpexs.decompiler.flash.abc.types.ScriptInfo;
 import com.jpexs.decompiler.flash.action.swf4.ActionIf;
+import com.jpexs.decompiler.flash.helpers.NamespaceAliases;
 import com.jpexs.decompiler.flash.tags.ABCContainerTag;
 import com.jpexs.decompiler.flash.tags.Tag;
 import com.jpexs.decompiler.graph.CompilationException;
@@ -837,9 +839,13 @@ public class ActionScript3Parser {
                             expected(s, lexer.yyline(), SymbolType.PARENT_OPEN);
                             preSymbols.add(s);
                             s = lex();
-                            expected(s, lexer.yyline(), SymbolType.STRING);
+                            expected(s, lexer.yyline(), SymbolType.STRING, SymbolType.INTEGER);
                             preSymbols.add(s);
-                            namespace = new NamespaceItem((String) s.value, Namespace.KIND_NAMESPACE, lexer.yyline());
+                            if (s.isType(SymbolType.STRING)) {
+                                namespace = new NamespaceItem((String) s.value, Namespace.KIND_NAMESPACE, lexer.yyline());
+                            } else {
+                                namespace = new NamespaceItem((Integer) s.value);
+                            }
                             s = lex();
                             expected(s, lexer.yyline(), SymbolType.PARENT_CLOSE);
                             preSymbols.add(s);
@@ -1231,6 +1237,7 @@ public class ActionScript3Parser {
                 case INTERFACE:
                     isEmpty = false;
                     List<NamespaceItem> subOpenedNamespaces = new ArrayList<>(openedNamespaces);
+                    allOpenedNamespaces.add(subOpenedNamespaces);
                     boolean isInterface = false;
                     if (s.type == SymbolType.INTERFACE) {
                         isInterface = true;
@@ -1630,7 +1637,11 @@ public class ActionScript3Parser {
     public boolean checkBasicXmlOnly(String txt) {
         lexer = new ActionScriptLexer(txt);
         try {
-            xml(new ArrayList<>(), null, null, new Reference<>(false), new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, new ArrayList<>(), null);
+            // Validate the tokens without concatenating the parsed literal's
+            // parts into an AST value, which repeatedly copies large XML data.
+            xmltag(new ArrayList<>(), null, null, new Reference<>(false), new ArrayList<>(), new Reference<>(false),
+                    new ArrayList<>(), new ArrayList<>(), new HashMap<>(), false, false, new ArrayList<>(), null);
+            lexer.begin(ActionScriptLexer.YYINITIAL);
             
             ParsedSymbol s = lexer.lex();
             if (s.type != SymbolType.EOF) {
@@ -1683,8 +1694,26 @@ public class ActionScript3Parser {
             switch (s.type) {
                 case USE:
                     expectedType(SymbolType.NAMESPACE);
-                    GraphTargetItem ns = type(allOpenedNamespaces, thisType, pkg, needsActivation, importedClasses, openedNamespaces, variables, abc);                    
-                    openedNamespaces.add(new NamespaceItem(ns.toString(), NamespaceItem.KIND_NAMESPACE_CUSTOM, lexer.yyline()));
+                    s = lex();
+                    expected(s, lexer.yyline(), SymbolGroup.IDENTIFIER);
+                    DottedChain namespaceName = DottedChain.parseNoSuffix(s.value.toString());
+                    s = lex();
+                    while (s.type == SymbolType.DOT) {
+                        s = lex();
+                        expected(s, lexer.yyline(), SymbolGroup.IDENTIFIER);
+                        namespaceName = namespaceName.add(s.value.toString(), "");
+                        s = lex();
+                    }
+                    lexer.pushback(s);
+                    String namespaceUri = scriptNamespaceUris.get(namespaceName.toRawString());
+                    NamespaceItem opened = namespaceUri == null
+                            ? new NamespaceItem(namespaceName, NamespaceItem.KIND_NAMESPACE_CUSTOM, lexer.yyline())
+                            : new NamespaceItem(namespaceUri, Namespace.KIND_NAMESPACE, lexer.yyline());
+                    if (namespaceUri != null) {
+                        opened.forceResolve(abcIndex);
+                    }
+                    openedNamespaces.add(opened);
+                    ret = new EmptyCommand(DIALECT);
                     break;
                 case WITH:
                     needsActivation.setVal(true);
@@ -2540,6 +2569,13 @@ public class ActionScript3Parser {
                     case "swap":
                         ret = new SwapItem(DIALECT, null, null);
                         break;
+                    case "namespace":
+                        s = lexer.lex();
+                        expected(s, lexer.yyline(), SymbolType.INTEGER);
+                        int namespaceIndex = (Integer) s.value;
+                        ret = new NameSpaceAVM2Item(null, null, namespaceIndex);
+                        allowMemberOrCall = true;
+                        break;
                     case "goto": //TODO
                     case "multiname":
                         throw new AVM2ParseException("Compiling §§" + s.value + " is not available, sorry", lexer.yyline());
@@ -2838,6 +2874,39 @@ public class ActionScript3Parser {
 
     private Map<String, String> replacements = new LinkedHashMap<>();
 
+    private final Map<String, String> scriptNamespaceUris = new HashMap<>();
+
+    private void readScriptNamespaces(String source) throws IOException, AVM2ParseException {
+        scriptNamespaceUris.clear();
+        ActionScriptLexer scan = new ActionScriptLexer(source);
+        int depth = 0;
+        int state = 0;
+        String name = null;
+        ParsedSymbol token;
+        while ((token = scan.lex()).type != SymbolType.EOF) {
+            if (depth == 0) {
+                if (state == 1 && token.group == SymbolGroup.IDENTIFIER) {
+                    name = token.value.toString();
+                    state = 2;
+                } else if (state == 2 && token.type == SymbolType.ASSIGN) {
+                    state = 3;
+                } else if (state == 3 && token.type == SymbolType.STRING) {
+                    scriptNamespaceUris.put(name, token.value.toString());
+                    state = 0;
+                } else {
+                    state = token.type == SymbolType.NAMESPACE ? 1 : 0;
+                }
+            }
+            if (token.type == SymbolType.CURLY_OPEN) {
+                depth++;
+                state = 0;
+            } else if (token.type == SymbolType.CURLY_CLOSE) {
+                depth--;
+                state = 0;
+            }
+        }
+    }
+
     private List<String> constantPool;
 
     private boolean parseImportsUsages(List<DottedChain> importedClasses, List<NamespaceItem> openedNamespaces, Reference<Integer> numberUsageRef, Reference<Integer> numberPrecisionRef, Reference<Integer> numberRoundingRef, ABC abc) throws IOException, AVM2ParseException, InterruptedException {
@@ -2901,7 +2970,14 @@ public class ActionScript3Parser {
                             s = lex();
                         }
                         lexer.pushback(s);
-                        openedNamespaces.add(new NamespaceItem(fullName, NamespaceItem.KIND_NAMESPACE_CUSTOM, lexer.yyline()));
+                        String uri = scriptNamespaceUris.get(fullName.toRawString());
+                        if (uri != null) {
+                            NamespaceItem namespace = new NamespaceItem(uri, Namespace.KIND_NAMESPACE, lexer.yyline());
+                            namespace.forceResolve(abcIndex);
+                            openedNamespaces.add(namespace);
+                        } else {
+                            openedNamespaces.add(new NamespaceItem(fullName, NamespaceItem.KIND_NAMESPACE_CUSTOM, lexer.yyline()));
+                        }
                     } else {
                         if (!abc.hasDecimalSupport()) {
                             throw new AVM2ParseException("Invalid use kind", lexer.yyline());
@@ -3051,6 +3127,7 @@ public class ActionScript3Parser {
             List<AssignableAVM2Item> sinitVariables,
             Reference<DottedChain> pkgRef
     ) throws AVM2ParseException, IOException, CompilationException, InterruptedException {
+        readScriptNamespaces(str);
         lexer = new ActionScriptLexer(str);
 
         List<GraphTargetItem> ret = parseScript(importedClasses, openedNamespaces, allOpenedNamespaces, scriptIndex, fileName, numberContextRef, abc, sinitNeedsActivation, sinitVariables, pkgRef);
@@ -3122,8 +3199,27 @@ public class ActionScript3Parser {
         List<DottedChain> importedClasses = new ArrayList<>();
         List<NamespaceItem> openedNamespaces = new ArrayList<>();
         Reference<DottedChain> pkgRef = new Reference<>(null);
-        List<GraphTargetItem> traits = scriptTraitsFromString(importedClasses, openedNamespaces, allOpenedNamespaces, s, fileName, scriptIndex, numberContextRef, abc, sinitNeedsActivation, sinitVariables, pkgRef);
-        addScriptFromTree(sinitVariables, sinitNeedsActivation.getVal(), importedClasses, openedNamespaces, allOpenedNamespaces, traits, classPos, documentClass, numberContextRef.getVal(), pkgRef.getVal());
+        readScriptNamespaces(s);
+        Map<Namespace, Namespace> originalNamespaces = new HashMap<>();
+        if (s.contains("ffdec/private/")) {
+            originalNamespaces = new NamespaceAliases(abc, abcIndex).normalizePrivateNamespaces(
+                    new HashSet<>(scriptNamespaceUris.values()));
+            abcIndex.refreshAbc(abc);
+        }
+        boolean success = false;
+        try {
+            List<GraphTargetItem> traits = scriptTraitsFromString(importedClasses, openedNamespaces, allOpenedNamespaces, s, fileName, scriptIndex, numberContextRef, abc, sinitNeedsActivation, sinitVariables, pkgRef);
+            addScriptFromTree(sinitVariables, sinitNeedsActivation.getVal(), importedClasses, openedNamespaces, allOpenedNamespaces, traits, classPos, documentClass, numberContextRef.getVal(), pkgRef.getVal());
+            success = true;
+        } finally {
+            if (!success) {
+                for (Map.Entry<Namespace, Namespace> entry : originalNamespaces.entrySet()) {
+                    entry.getKey().kind = entry.getValue().kind;
+                    entry.getKey().name_index = entry.getValue().name_index;
+                }
+                abcIndex.refreshAbc(abc);
+            }
+        }
     }
 
     /**

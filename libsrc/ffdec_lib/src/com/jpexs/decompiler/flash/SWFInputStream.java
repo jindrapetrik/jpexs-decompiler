@@ -1893,9 +1893,9 @@ public class SWFInputStream implements AutoCloseable {
                 ret.remainingData = sis.readByteRangeEx(sis.available(), "remaining");
             }
         } catch (IOException ex) {
-            if (logErrors) {
+            if (logErrors && Configuration.logTagReadingErrors.get()) {
                 logger.log(Level.SEVERE, "Error during tag reading. SWF: " + swf.getTitleOrShortFileName() + " ID: " + tag.getId() + " name: " + tag.getName() + " pos: " + data.getPos(), ex);
-            }
+            }            
             ret = new TagStub(swf, tag.getId(), "Error", data, null);
         }
         ret.forceWriteAsLong = tag.forceWriteAsLong;

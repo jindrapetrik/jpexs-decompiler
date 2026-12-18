@@ -1875,13 +1875,28 @@ public final class SWF implements SWFContainerItem, Timelined, Openable {
      * @throws IOException On I/O error
      */
     public void saveTo(OutputStream os, boolean gfx, boolean includeImported) throws IOException {
+        saveTo(os, gfx, includeImported, true);
+    }
+
+    /**
+     * Saves this SWF into OutputStream with optional hash update.
+     *
+     * @param os OutputStream
+     * @param gfx GFX
+     * @param includeImported Include imported characters
+     * @param updateHash Update the hash of this SWF to match the saved data
+     * @throws IOException On I/O error
+     */
+    public void saveTo(OutputStream os, boolean gfx, boolean includeImported, boolean updateHash) throws IOException {
         checkCharset();
         byte[] newUncompressedData = saveToByteArray(gfx, includeImported);
 
-        try {
-            hashSha256 = Helper.byteArrayToHex(MessageDigest.getInstance("SHA-256").digest(newUncompressedData));
-        } catch (NoSuchAlgorithmException ex) {
-            //ignore
+        if (updateHash) {
+            try {
+                hashSha256 = Helper.byteArrayToHex(MessageDigest.getInstance("SHA-256").digest(newUncompressedData));
+            } catch (NoSuchAlgorithmException ex) {
+                //ignore
+            }
         }
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -5045,7 +5060,9 @@ public final class SWF implements SWFContainerItem, Timelined, Openable {
             try {
                 ByteArrayRange actionBytes = src.getActionBytes();
                 int prevLength = actionBytes.getPos();
-                SWFInputStream rri = new SWFInputStream(swf, actionBytes.getArray());
+                // Keep bytes before the entry available for backward jumps,
+                // but do not let malformed container headers read later tags.
+                SWFInputStream rri = new SWFInputStream(swf, actionBytes.getArray(), 0L, prevLength + actionBytes.getLength());
                 if (prevLength != 0) {
                     rri.seek(prevLength);
                 }

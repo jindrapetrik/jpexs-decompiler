@@ -25,6 +25,7 @@ import com.jpexs.decompiler.flash.action.Action;
 import com.jpexs.decompiler.flash.action.parser.ActionParseException;
 import com.jpexs.decompiler.flash.action.parser.pcode.ASMParser;
 import com.jpexs.decompiler.flash.configuration.Configuration;
+import com.jpexs.decompiler.flash.configuration.ConfigurationItem;
 import com.jpexs.decompiler.flash.exporters.modes.ScriptExportMode;
 import com.jpexs.decompiler.flash.helpers.CodeFormatting;
 import com.jpexs.decompiler.flash.helpers.HighlightedTextWriter;
@@ -92,7 +93,11 @@ public class ActionScript2AssemblerTest extends ActionScript2TestBase {
     }
 
     private String decompileClassPcode(String pcode) {
+        ConfigurationItem<Boolean> skipDetection = Configuration.skipDetectionOfUninitializedClassFields;
+        boolean hadValue = skipDetection.hasValue();
+        Boolean previous = skipDetection.get();
         try {
+            skipDetection.set(false);
             List<Action> actions = ASMParser.parse(0, true, pcode, swf.version, false, swf.getCharset(), swf.getSwfProfile());
 
             DoInitActionTag doi = getFirstInitActionTag();
@@ -108,6 +113,12 @@ public class ActionScript2AssemblerTest extends ActionScript2TestBase {
             return writer.toString();
         } catch (IOException | ActionParseException ex) {
             fail();
+        } finally {
+            if (hadValue) {
+                skipDetection.set(previous);
+            } else {
+                skipDetection.unset();
+            }
         }
 
         return null;
@@ -624,15 +635,13 @@ public class ActionScript2AssemblerTest extends ActionScript2TestBase {
                 + "for(v in a)\n"
                 + "{\n"
                 + "trace(v);\n"
-                + "var b = 0;\n"
-                + "while(b < 10)\n"
+                + "for(var b = 0; b < 10; b++)\n"
                 + "{\n"
                 + "if(b == 4)\n"
                 + "{\n"
                 + "trace(\"ret\");\n"
                 + "return;\n"
                 + "}\n"
-                + "b++;\n"
                 + "}\n"
                 + "}\n"
                 + "}");

@@ -413,9 +413,18 @@ public class AVM2Instruction implements Cloneable, GraphSourceItem {
                     if (operands[i] == 0) {
                         s.append(" null");
                     } else {
-                        s.append(" ");
+                        s.append(" ");                        
                         try {
-                            s.append(EcmaScript.toString(constants.getDouble(operands[i])));
+                            double val = constants.getDouble(operands[i]);
+                            if (Double.isNaN(val)) {
+                                s.append("nan");
+                            } else if (val == Double.POSITIVE_INFINITY) {
+                                s.append("inf");
+                            } else if (val == Double.NEGATIVE_INFINITY) {
+                                s.append("-inf");
+                            } else {
+                                s.append(EcmaScript.toString(val));
+                            }
                         } catch (IndexOutOfBoundsException iob) {
                             s.append("Unknown(").append(operands[i]).append(")");
                         }

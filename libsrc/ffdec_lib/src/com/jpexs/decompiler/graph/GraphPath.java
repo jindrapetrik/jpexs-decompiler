@@ -16,8 +16,12 @@
  */
 package com.jpexs.decompiler.graph;
 
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 
@@ -28,233 +32,227 @@ import java.util.Objects;
  */
 public class GraphPath implements Serializable {
 
-    /**
-     * List of IPs where the Path branched
-     */
-    private final List<Integer> branchIps = new ArrayList<>();
+    private static final long serialVersionUID = -242416190069305882L;
+
+    // Keep the flat serialized form. In memory, branches share their prefixes.
+    private List<Integer> branchIps;
+    private List<Integer> branchIndices;
+    private transient Branch tail;
 
     /**
-     * List of branch indices of which way the path went
-     */
-    private final List<Integer> branchIndices = new ArrayList<>();
-
-    /**
-     * Name of the root
+     * Name of the root.
      */
     public final String rootName;
 
+    private static final class Branch {
+        final Branch previous;
+        final Integer ip;
+        final Integer index;
+        final int length;
+        final int ipHash;
+        final int indexHash;
+
+        Branch(Branch previous, Integer ip, Integer index) {
+            this.previous = previous;
+            this.ip = ip;
+            this.index = index;
+            length = previous == null ? 1 : previous.length + 1;
+            ipHash = 23 * (previous == null ? 5 : previous.ipHash) + Objects.hashCode(ip);
+            indexHash = 23 * (previous == null ? 5 : previous.indexHash) + Objects.hashCode(index);
+        }
+    }
+
     /**
-     * Constructs a GraphPath with the given root name, branch IPs and branch
-     * indices.
+     * Constructs a path from the given branch IPs and indices.
      *
      * @param rootName Root name
      * @param branchIps Branch IPs
      * @param branchIndices Branch indices
      */
     public GraphPath(String rootName, List<Integer> branchIps, List<Integer> branchIndices) {
-        this.rootName = rootName;
-        this.branchIps.addAll(branchIps);
-        this.branchIndices.addAll(branchIndices);
+        this(rootName, buildTail(branchIps, branchIndices));
     }
 
     /**
-     * Constructs a GraphPath with the given branch IPs and branch indices.
+     * Constructs a path from the given branch IPs and indices.
      *
      * @param branchIps Branch IPs
      * @param branchIndices Branch indices
      */
     public GraphPath(List<Integer> branchIps, List<Integer> branchIndices) {
-        rootName = "";
-        this.branchIps.addAll(branchIps);
-        this.branchIndices.addAll(branchIndices);
+        this("", branchIps, branchIndices);
     }
 
     /**
-     * Constructs a GraphPath
+     * Constructs an empty path.
      */
     public GraphPath() {
-        rootName = "";
+        this("");
     }
 
     /**
-     * Checks whether the path starts with the given path.
-     *
-     * @param p Path
-     * @return True if the path starts with the given path, false otherwise
-     */
-    public boolean startsWith(GraphPath p) {
-        if (p.length() > length()) {
-            return false;
-        }
-
-        List<Integer> otherKeys = new ArrayList<>(p.branchIps);
-        List<Integer> otherVals = new ArrayList<>(p.branchIndices);
-
-        for (int i = 0; i < p.length(); i++) {
-            if (!Objects.equals(branchIps.get(i), otherKeys.get(i))) {
-                return false;
-            }
-            if (!Objects.equals(branchIndices.get(i), otherVals.get(i))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Returns a new parent GraphPath with the given length.
-     *
-     * @param len Length
-     * @return New parent GraphPath
-     */
-    public GraphPath parent(int len) {
-        GraphPath par = new GraphPath(rootName);
-        for (int i = 0; i < len; i++) {
-            par.branchIps.add(branchIps.get(i));
-            par.branchIndices.add(branchIndices.get(i));
-        }
-        return par;
-    }
-
-    /**
-     * Returns a new sub GraphPath with the given branch index and code
-     * position.
-     *
-     * @param branchIndex Branch index
-     * @param codePos Code position
-     * @return New sub GraphPath
-     */
-    public GraphPath sub(int branchIndex, int codePos) {
-        GraphPath next = new GraphPath(rootName, this.branchIps, this.branchIndices);
-        next.branchIps.add(codePos);
-        next.branchIndices.add(branchIndex);
-        return next;
-    }
-
-    /**
-     * Constructs a GraphPath with the given root name.
+     * Constructs an empty path with the given root name.
      *
      * @param rootName Root name
      */
     public GraphPath(String rootName) {
+        this(rootName, null);
+    }
+
+    private GraphPath(String rootName, Branch tail) {
         this.rootName = rootName;
+        this.tail = tail;
     }
 
     /**
-     * Gets length of the path.
+     * Checks whether this path begins with the given branches.
      *
-     * @return Length
+     * @param p Path
+     * @return True if the path starts with the given path
+     */
+    public boolean startsWith(GraphPath p) {
+        return p.length() <= length() && sameBranches(branchAtLength(p.length()), p.tail);
+    }
+
+    /**
+     * Returns the prefix of this path with the given length.
+     *
+     * @param len Length
+     * @return Parent path
+     */
+    public GraphPath parent(int len) {
+        return new GraphPath(rootName, branchAtLength(Math.max(0, len)));
+    }
+
+    /**
+     * Extends this path by one branch.
+     *
+     * @param branchIndex Branch index
+     * @param codePos Code position
+     * @return Extended path
+     */
+    public GraphPath sub(int branchIndex, int codePos) {
+        return new GraphPath(rootName, new Branch(tail, codePos, branchIndex));
+    }
+
+    /**
+     * @return Number of branches in this path
      */
     public int length() {
-        return branchIndices.size();
+        return tail == null ? 0 : tail.length;
     }
 
     /**
-     * Gets the branch index at the given index.
-     *
      * @param index Index
      * @return Branch index
      */
     public int get(int index) {
-        return branchIndices.get(index);
+        return branchAtIndex(index).index;
     }
 
     /**
-     * Gets the IP at the given index.
-     *
      * @param index Index
-     * @return IP
+     * @return Branch IP
      */
     public int getKey(int index) {
-        return branchIps.get(index);
+        return branchAtIndex(index).ip;
+    }
+
+    private Branch branchAtIndex(int index) {
+        if (index < 0 || index >= length()) {
+            throw new IndexOutOfBoundsException("Branch index: " + index);
+        }
+        return branchAtLength(index + 1);
+    }
+
+    private Branch branchAtLength(int len) {
+        int depth = length();
+        if (len > depth) {
+            throw new IndexOutOfBoundsException("Path length: " + len);
+        }
+        Branch branch = tail;
+        for (; depth > len; depth--) {
+            branch = branch.previous;
+        }
+        return branch;
     }
 
     @Override
     public int hashCode() {
         int hash = 5;
-        hash = 23 * hash + arrHashCode(branchIps);
-        hash = 23 * hash + arrHashCode(branchIndices);
-        hash = 23 * hash + Objects.hashCode(rootName);
-        return hash;
+        hash = 23 * hash + (tail == null ? 0 : tail.ipHash);
+        hash = 23 * hash + (tail == null ? 0 : tail.indexHash);
+        return 23 * hash + Objects.hashCode(rootName);
     }
 
     @Override
     public boolean equals(Object obj) {
-        if (obj == null) {
+        if (obj == null || getClass() != obj.getClass()) {
             return false;
         }
-        if (getClass() != obj.getClass()) {
-            return false;
-        }
-        final GraphPath other = (GraphPath) obj;
-        if ((rootName == null) != (other.rootName == null)) {
-            return false;
-        }
-
-        if (!Objects.equals(rootName, other.rootName)) {
-            return false;
-        }
-
-        if (!arrMatch(branchIps, other.branchIps)) {
-            return false;
-        }
-
-        if (!arrMatch(branchIndices, other.branchIndices)) {
-            return false;
-        }
-
-        return true;
+        GraphPath other = (GraphPath) obj;
+        return length() == other.length() && Objects.equals(rootName, other.rootName)
+                && sameBranches(tail, other.tail);
     }
 
-    /**
-     * Hash code for a list of integers.
-     *
-     * @param arr List of integers
-     * @return Hash code
-     */
-    private static int arrHashCode(List<Integer> arr) {
-        if (arr == null || arr.isEmpty()) {
-            return 0;
-        }
-
-        int hash = 5;
-        for (Integer i : arr) {
-            hash = 23 * hash + Objects.hashCode(i);
-        }
-
-        return hash;
-    }
-
-    /**
-     * Checks whether two lists of integers match.
-     *
-     * @param arr List of integers
-     * @param arr2 List of integers
-     * @return True if the lists match, false otherwise
-     */
-    private static boolean arrMatch(List<Integer> arr, List<Integer> arr2) {
-        if (arr.size() != arr2.size()) {
-            return false;
-        }
-        for (int i = 0; i < arr.size(); i++) {
-            if (!Objects.equals(arr.get(i), arr2.get(i))) {
+    private static boolean sameBranches(Branch first, Branch second) {
+        while (first != second) {
+            if (!Objects.equals(first.ip, second.ip) || !Objects.equals(first.index, second.index)) {
                 return false;
             }
+            first = first.previous;
+            second = second.previous;
         }
         return true;
     }
 
-    /**
-     * Returns a string representation of the GraphPath.
-     *
-     * @return String representation
-     */
     @Override
     public String toString() {
-        String ret = rootName;
-        for (int i = 0; i < branchIps.size(); i++) {
-            ret += "/" + branchIps.get(i) + ":" + branchIndices.get(i);
+        if (tail == null) {
+            return rootName;
         }
-        return ret;
+        StringBuilder text = new StringBuilder().append(rootName);
+        for (Branch branch : branchesInOrder()) {
+            text.append('/').append(branch.ip).append(':').append(branch.index);
+        }
+        return text.toString();
+    }
+
+    private Branch[] branchesInOrder() {
+        Branch[] branches = new Branch[length()];
+        for (Branch branch = tail; branch != null; branch = branch.previous) {
+            branches[branch.length - 1] = branch;
+        }
+        return branches;
+    }
+
+    private static Branch buildTail(List<Integer> ips, List<Integer> indices) {
+        Branch tail = null;
+        Iterator<Integer> index = indices.iterator();
+        for (Integer ip : ips) {
+            tail = new Branch(tail, ip, index.next());
+        }
+        return tail;
+    }
+
+    private void writeObject(ObjectOutputStream stream) throws IOException {
+        List<Integer> ips = new ArrayList<>(length());
+        List<Integer> indices = new ArrayList<>(length());
+        for (Branch branch : branchesInOrder()) {
+            ips.add(branch.ip);
+            indices.add(branch.index);
+        }
+        ObjectOutputStream.PutField fields = stream.putFields();
+        fields.put("rootName", rootName);
+        fields.put("branchIps", ips);
+        fields.put("branchIndices", indices);
+        stream.writeFields();
+    }
+
+    private void readObject(ObjectInputStream stream) throws IOException, ClassNotFoundException {
+        stream.defaultReadObject();
+        tail = buildTail(branchIps, branchIndices);
+        branchIps = null;
+        branchIndices = null;
     }
 }

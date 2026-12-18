@@ -593,6 +593,16 @@ public class FastActionList implements Collection<ActionItem> {
 
         updateReachableFlags(null, null);
 
+        // No reachable instruction can jump to an unreachable one. Detach the
+        // dead jumps first, so deleting a long dead block does not repeatedly
+        // retarget every incoming dead jump to the next item in that block.
+        do {
+            if (item.reachable == 0) {
+                item.removeJumpTarget();
+            }
+            item = item.next;
+        } while (item != firstItem);
+
         do {
             if (item.reachable == 0) {
                 item = removeItem(item);
@@ -643,6 +653,76 @@ public class FastActionList implements Collection<ActionItem> {
             jump.reachable = 0;
         }
         return count;
+    }
+
+    /**
+     * Gets the unreachable count, using direct counting for straight sequences
+     * and jump chains when the caller has removed all unreachable actions.
+     *
+     * @param jump Shortcut source
+     * @param jumpTarget Shortcut target
+     * @param allActionsReachable Whether every current action is reachable
+     * @return Unreachable action count
+     * @throws InterruptedException On interrupt
+     */
+    public int getUnreachableActionCount(ActionItem jump, ActionItem jumpTarget, boolean allActionsReachable) throws InterruptedException {
+        if (allActionsReachable && jumpTarget != null && jump != jumpTarget) {
+            if (jump.action instanceof ActionJump) {
+                int chainCount = getJumpChainRemovalCount(jump, jumpTarget);
+                if (chainCount >= 0) {
+                    return chainCount;
+                }
+            }
+            ActionItem item = jump;
+            int count = 0;
+            while (item != jumpTarget) {
+                if ((count & 255) == 0 && CancellableWorker.isInterrupted()) {
+                    throw new InterruptedException();
+                }
+                if (item == null || count >= size || item.action.isExit() || item.action.isBranch() || item.action.isJump()
+                        || item.action instanceof GraphSourceItemContainer || item.action instanceof ActionStore
+                        || item.isContainerLastAction() || item != jump && (item.isJumpTarget() || item.prev.isContainerLastAction())) {
+                    break;
+                }
+                count++;
+                item = item.next;
+                if (item == firstItem) {
+                    item = null;
+                    break;
+                }
+            }
+            if (item == jumpTarget) {
+                return count;
+            }
+        }
+        return getUnreachableActionCount(jump, jumpTarget);
+    }
+
+    private int getJumpChainRemovalCount(ActionItem source, ActionItem target) throws InterruptedException {
+        ActionItem previous = source;
+        ActionItem item = source.getJumpTarget();
+        int removed = 1; // The shortcut replaces the source itself.
+        boolean removable = true;
+        for (int steps = 0; item != target; steps++) {
+            if ((steps & 255) == 0 && CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            if (item == null || item == source || steps >= size || !(item.action instanceof ActionJump)) {
+                return -1;
+            }
+            if (removable && item != firstItem && !item.prev.isContainerLastAction()
+                    && (item.prev.action.isExit() || item.prev.action instanceof ActionJump)
+                    && item.jumpsHereSize() == 1 && item.jumpsHere.contains(previous)) {
+                removed++;
+            } else {
+                // Once another entry keeps a jump alive, it also keeps the
+                // remainder of the chain alive.
+                removable = false;
+            }
+            previous = item;
+            item = item.getJumpTarget();
+        }
+        return removed;
     }
 
     /**

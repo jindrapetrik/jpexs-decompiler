@@ -73,8 +73,11 @@ public class DoubleValueAVM2Item extends NumberValueAVM2Item {
 
     @Override
     public List<GraphSourceItem> toSource(SourceGeneratorLocalData localData, SourceGenerator generator) throws CompilationException {
+        if (Double.isNaN(value)) {
+            return toSourceMerge(localData, generator, ins(AVM2Instructions.PushNan));
+        }
         return toSourceMerge(localData, generator,
-                new AVM2Instruction(0, AVM2Instructions.PushDouble, new int[]{((AVM2SourceGenerator) generator).abcIndex.getSelectedAbc().constants.getDoubleId(value, true)})
+                ins(AVM2Instructions.PushDouble, ((AVM2SourceGenerator) generator).abcIndex.getSelectedAbc().constants.getDoubleId(value, true))
         );
     }
 

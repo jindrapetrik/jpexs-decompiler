@@ -28,6 +28,7 @@ import com.jpexs.decompiler.graph.GraphTargetItem;
 import com.jpexs.decompiler.graph.TypeItem;
 import com.jpexs.decompiler.graph.model.LocalData;
 import com.jpexs.helpers.Reference;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -94,6 +95,19 @@ public class GetLexAVM2Item extends AVM2Item {
 
     @Override
     public GraphTextWriter appendTo(GraphTextWriter writer, LocalData localData) {
+        if (isActivationLocal(propertyName, localData)) {
+            String name = propertyName.getName(localData.usedDeobfuscations, localData.abc,
+                    localData.constantsAvm2, new ArrayList<>(), false, false);
+            getSrcData().localName = name;
+            return writer.append(name);
+        }
+        DottedChain alias = writer.getNamespaceAlias(propertyName);
+        if (alias != null) {
+            String name = propertyName.getName(localData.usedDeobfuscations, localData.abc,
+                    localData.constantsAvm2, new ArrayList<>(), false, false);
+            getSrcData().localName = alias.getLast() + "::" + name;
+            return writer.append(alias.getLast()).append("::").append(name);
+        }
         String packageProperty = getLexicalPackagePropertyName(propertyName, localData);
         if (packageProperty != null) {
             getSrcData().localName = packageProperty;

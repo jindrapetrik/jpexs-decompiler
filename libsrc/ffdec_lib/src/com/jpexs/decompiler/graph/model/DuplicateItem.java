@@ -52,12 +52,12 @@ public class DuplicateItem extends GraphTargetItem implements SimpleValue, HasTe
 
     @Override
     public Object getResult() {
-        return value.getResult();
+        return getResult(value);
     }
 
     @Override
     public Double getResultAsNumber() {
-        return value.getResultAsNumber();
+        return getResultAsNumber(value);
     }
 
     @Override

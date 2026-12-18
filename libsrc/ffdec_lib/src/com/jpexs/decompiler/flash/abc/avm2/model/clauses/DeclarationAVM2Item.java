@@ -20,6 +20,7 @@ import com.jpexs.decompiler.flash.IdentifiersDeobfuscation;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.SetTypeIns;
 import com.jpexs.decompiler.flash.abc.avm2.model.AVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.FullMultinameAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.GetLexAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.GetSlotAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.LocalRegAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.SetLocalAVM2Item;
@@ -32,6 +33,7 @@ import com.jpexs.decompiler.graph.GraphTargetItem;
 import com.jpexs.decompiler.graph.GraphTargetVisitorInterface;
 import com.jpexs.decompiler.graph.TypeItem;
 import com.jpexs.decompiler.graph.model.LocalData;
+import java.util.ArrayList;
 
 /**
  * Declaration.
@@ -200,7 +202,20 @@ public class DeclarationAVM2Item extends AVM2Item {
         }
 
         writer.append("var ");
-        assignment.toString(writer, localData);
+        if (assignment instanceof GetLexAVM2Item) {
+            // Hoisted activation-slot declarations use a synthetic getlex,
+            // but local variable declarations cannot carry a namespace.
+            GetLexAVM2Item lexical = (GetLexAVM2Item) assignment;
+            String name = lexical.propertyName.getName(localData.usedDeobfuscations, localData.abc,
+                    localData.constantsAvm2, new ArrayList<>(), false, false);
+            HighlightData srcData = getSrcData();
+            srcData.localName = name;
+            srcData.declaration = true;
+            srcData.declaredType = type instanceof TypeItem ? ((TypeItem) type).fullTypeName : DottedChain.ALL;
+            writer.append(name);
+        } else {
+            assignment.toString(writer, localData);
+        }
         writer.append(":");
 
         type.appendTry(writer, localData);
