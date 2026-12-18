@@ -5,7 +5,7 @@
 # Contributor: Alexandre `Zopieux` Macabies <web+aur@zopieux.com>
 
 pkgname=ffdec-git
-pkgver=26.3.0.r9143.8e9e591
+pkgver=26.6.0.r9669.cde80da
 pkgrel=1
 pkgdesc="Open Source Flash SWF decompiler and editor, git version"
 arch=('any')
@@ -13,7 +13,10 @@ url="https://github.com/jindrapetrik/jpexs-decompiler"
 license=('GPL-3.0-or-later')
 provides=("ffdec=$pkgver")
 conflicts=('ffdec')
-depends=('bash')
+depends=(
+  'java-runtime>=8'
+  'bash'
+)
 makedepends=(
   'ant'
   'java-environment>=8'

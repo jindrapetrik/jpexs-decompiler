@@ -56,11 +56,11 @@ jobs:
         run: |
           sudo -u builder sh <<'EOF'
           set -e
-          cd cicd_scripts/
-          makepkg -p PKGBUILD-git -fs --noconfirm
+          cd cicd_scripts/git
+          makepkg -p PKGBUILD -fs --noconfirm
           EOF
           ls -lh
-          cd cicd_scripts
+          cd cicd_scripts/git
           pacman --noconfirm -U ./*.pkg.tar.zst
           cd ../AppImage
           chmod +x ./*.sh
