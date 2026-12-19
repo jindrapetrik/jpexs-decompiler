@@ -1546,7 +1546,6 @@ hget
 hgetbits
 hhea
 hhk
-hicolor
 hicon
 hideobject
 highlightings
@@ -2031,6 +2030,7 @@ lctx
 LCURLY
 lda
 ldconfig
+ldd
 Ldef
 ldr
 ldt
