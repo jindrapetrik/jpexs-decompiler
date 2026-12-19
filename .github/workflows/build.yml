@@ -901,56 +901,55 @@ jobs:
     needs:
       - compute-version
       - build
+      - sign_and_msi
     if: needs.compute-version.outputs.doRelease == 'true'
+    env:
+      FFDEC_VERSION: ${{ needs.compute-version.outputs.verShort }}
     steps:
-      - name: Install base dependencies
+      - name: Install packaging and Java desktop dependencies
         run: |
           pacman -Syu --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm base-devel sudo wget patchelf xorg-server-xvfb git curl
-
-      - name: Create build user
-        run: |
-          useradd -m builder
-          echo "builder ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+          pacman -Syu --noconfirm git curl wget tar gzip which binutils file patchelf fontconfig libxtst libxrender libxext libxi alsa-lib
 
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Fix permissions
-        run: chown -R builder:builder .
-
-      - name: Download pre-built dist from CI
+      - name: Download distribution
         uses: actions/download-artifact@v8
         with:
           name: dist
-          path: ci-dist
+          path: dist/
 
-      - name: Build package
-        env:
-          CI_DIST_DIR: ${{ github.workspace }}/ci-dist
+      - name: Download signed FFDec
+        uses: actions/download-artifact@v8
+        with:
+          name: signed_jar
+          path: dist/
+
+      - name: Download signed FFDec library
+        uses: actions/download-artifact@v8
+        with:
+          name: signed_lib_jar
+          path: dist/lib/
+
+      - name: Download JetBrains Runtime
         run: |
-          sudo -u builder env CI=1 CI_DIST_DIR="$CI_DIST_DIR" bash -lc 'cd cicd_scripts/git && makepkg -p PKGBUILD -fs --noconfirm'
-
-      - name: Install package
-        run: pacman --noconfirm -U cicd_scripts/git/*.pkg.tar.zst
+          set -eu
+          archive=jbr-21.0.13.1-linux-x64-b1163.136.tar.gz
+          curl -fsSL --retry 3 "https://cache-redirector.jetbrains.com/intellij-jbr/$archive" -o "$archive"
+          echo "44f538a9df789f72fb3ff6f6ed7e702fb4809696d7958d7d7fb5de652bfabc3786f1415786267cc40c3357a9d81093bd11f746911b03f5295f001ece8dd89fec  $archive" | sha512sum -c -
+          mkdir jre
+          tar -xzf "$archive" --strip-components=1 -C jre
 
       - name: Build AppImage
-        env:
-          FFDEC_VERSION: ${{ needs.compute-version.outputs.verShort }}
-        run: |
-          set -eu
-          mkdir -p releases
-          cd cicd_scripts
-          chmod +x build_appimage.sh
-          FFDEC_VERSION="$FFDEC_VERSION" OUTPATH="$GITHUB_WORKSPACE/releases" OUTNAME="ffdec_${FFDEC_VERSION}.AppImage" ./build_appimage.sh
-          chmod 755 "$GITHUB_WORKSPACE/releases/ffdec_${FFDEC_VERSION}.AppImage"
+        run: bash cicd_scripts/build_appimage.sh dist jre "$FFDEC_VERSION" "releases/ffdec_${FFDEC_VERSION}.AppImage"
 
-      - name: Test AppImage
-        env:
-          FFDEC_VERSION: ${{ needs.compute-version.outputs.verShort }}
+      - name: Test normal startup without FUSE or system Java
         run: |
           set -eu
-          "./releases/ffdec_${FFDEC_VERSION}.AppImage" --appimage-extract-and-run -help > "$RUNNER_TEMP/ffdec-appimage-help.txt"
+          test ! -e /dev/fuse
+          if command -v java; then exit 1; fi
+          "./releases/ffdec_${FFDEC_VERSION}.AppImage" -help > "$RUNNER_TEMP/ffdec-appimage-help.txt"
           grep -F 'JPEXS Free Flash Decompiler' "$RUNNER_TEMP/ffdec-appimage-help.txt"
 
       - name: Upload AppImage

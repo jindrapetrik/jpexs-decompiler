@@ -33,6 +33,7 @@
 
 # Batch files
 *.sh text eol=lf
+PKGBUILD text eol=lf
 ffdec text eol=lf
 ffdec-cli text eol=lf
 *.bat text eol=crlf

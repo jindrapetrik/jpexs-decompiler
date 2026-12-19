@@ -49,7 +49,7 @@ package() {
   local _f
 
   install -Dm0644 "dist/ffdec.jar" -t "$pkgdir/usr/share/java/ffdec"
-  for _f in lib/*.jar; do
+  for _f in dist/lib/*.jar; do
     install -Dm0644 "$_f" -t "$pkgdir/usr/share/java/ffdec/lib"
   done
 
