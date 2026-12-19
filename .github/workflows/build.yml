@@ -909,7 +909,7 @@ jobs:
       - name: Install packaging and Java desktop dependencies
         run: |
           pacman -Syu --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm git curl wget tar gzip which binutils file patchelf fontconfig libxtst libxrender libxext libxi alsa-lib
+          pacman -Syu --noconfirm git curl wget tar gzip which binutils file patchelf fontconfig libxtst libxrender libxext libxi wayland alsa-lib
 
       - name: Checkout
         uses: actions/checkout@v7

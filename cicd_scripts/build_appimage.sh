@@ -11,7 +11,7 @@ if [[ ! -r "$dist/ffdec.jar" || ! -r "$dist/lib/ffdec_lib.jar" ]]; then
     echo "Expected a complete FFDec distribution in $dist" >&2
     exit 1
 fi
-if [[ ! -x "$jre/bin/java" || ! -f "$jre/lib/server/libjvm.so" ]]; then
+if [[ ! -x "$jre/bin/java" || ! -x "$jre/lib/jspawnhelper" || ! -f "$jre/lib/server/libjvm.so" ]]; then
     echo "Expected a Linux JRE with a server JVM in $jre" >&2
     exit 1
 fi
@@ -26,14 +26,15 @@ work=$(mktemp -d /tmp/ffdec.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 export TMPDIR=$work APPDIR=$work/AppDir OUTPATH=$work
-export ICON=$work/ffdec.png DESKTOP=$work/ffdec.desktop
+id=com.jpexs.decompiler.flash
+export ICON=$work/$id.png DESKTOP=$work/$id.desktop
 cp "$dist/icon.png" "$ICON"
-cat > "$DESKTOP" <<'EOF'
+cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
 Name=JPEXS Free Flash Decompiler
 Exec=ffdec %f
-Icon=ffdec
+Icon=$id
 Categories=Development;
 MimeType=application/x-shockwave-flash;
 EOF
@@ -43,20 +44,25 @@ printf '%s  %s\n' "$SHARUN_SHA256" quick-sharun | sha256sum -c -
 chmod +x quick-sharun
 
 # Include dlopen dependencies (especially Swing/AWT) alongside the Java launcher.
-cp -a "$jre"/{bin,lib,conf,legal,release} .
+cp -a "$jre"/{bin,lib} .
+# Arch's ldd expects executable inputs. Only change the copies used for scanning.
+chmod u+x lib/*.so lib/server/libjvm.so
 fontconfig=$(ldconfig -p | awk '$1 == "libfontconfig.so.1" && !found {print $NF; found=1}')
 : "${fontconfig:?Install fontconfig to package Java desktop support}"
 LD_LIBRARY_PATH="$work/lib/server:$work/lib" STRACE_MODE=0 MAIN_BIN=java \
-    ./quick-sharun "$work/bin/java" "$work"/lib/*.so "$work/lib/server/libjvm.so" "$fontconfig"
+    ./quick-sharun "$work/bin/java" "$work/lib/jspawnhelper" \
+        "$work"/lib/*.so "$work/lib/server/libjvm.so" "$fontconfig"
 
 # quick-sharun mirrors absolute paths for libraries outside system directories.
 # Java derives java.home from libjli.so, so keep a single JRE layout at AppDir/.
 mv "$APPDIR/lib$work" "$work/scanned-jre"
-cp -a lib conf legal release "$APPDIR/"
+cp -a "$jre"/{lib,conf,legal,release} "$APPDIR/"
+# ProcessBuilder launches this helper by its fixed path under java.home.
+ln -sf ../bin/jspawnhelper "$APPDIR/lib/jspawnhelper"
 "$APPDIR/sharun" -g
 cp -a "$dist" "$APPDIR/ffdec"
 mkdir -p "$APPDIR/share/metainfo"
-cp "$dist/com.jpexs.decompiler.flash.metainfo.xml" "$APPDIR/share/metainfo/"
+cp "$dist/$id.metainfo.xml" "$APPDIR/share/metainfo/"
 
 # AppRun is sharun. Its bundled dash reads this file without a host shell.
 cat > "$APPDIR/AppRun.sh" <<'EOF'
