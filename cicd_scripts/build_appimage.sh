@@ -1,67 +1,56 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/bash
 
-dist_dir=$1
-jre_dir=$2
-appimagetool=$3
-metainfo=$4
-version=$5
-output=$6
-id=com.jpexs.decompiler.flash
+set -eu
 
-if [[ ! -r "$dist_dir/ffdec.jar" || ! -d "$dist_dir/lib" ]]; then
-    echo "Build FFDec before packaging it as an AppImage: $dist_dir" >&2
-    exit 1
-fi
-if [[ ! -x "$jre_dir/bin/java" ]]; then
-    echo "Expected an extracted Linux x86-64 JRE at $jre_dir" >&2
-    exit 1
-fi
+ARCH=$(uname -m)
+[[ "$ARCH" == "x86_64" ]] && ARCH=x64
+[[ "$ARCH" == "aarch64" ]] && ARCH=aarch64
 
-output_dir=$(dirname -- "$output")
-mkdir -p "$output_dir"
-work_dir=$(mktemp -d "$output_dir/.appimage.XXXXXX")
-trap 'rm -rf -- "$work_dir"' EXIT
-appdir=$work_dir/FFDec.AppDir
+VERSION=${FFDEC_VERSION:-$(pacman -Q ffdec-git | awk '{print $2; exit}')}
+export ARCH VERSION
 
-mkdir -p "$appdir/usr/"{bin,lib/ffdec,lib/jre,share/applications,share/metainfo,share/icons/hicolor/512x512/apps}
-cp -a "$dist_dir/." "$appdir/usr/lib/ffdec/"
-cp -a "$jre_dir/." "$appdir/usr/lib/jre/"
-cp "$dist_dir/icon.png" "$appdir/usr/share/icons/hicolor/512x512/apps/$id.png"
-cp "$metainfo" "$appdir/usr/share/metainfo/$id.appdata.xml"
+# Pinned to https://github.com/pkgforge-dev/Anylinux-AppImages/commit/fe3fd90c8199206bec3e83ab154928835cb56930
+# When updating, change both the commit in the URL and the expected checksum.
+SHARUN_URL="https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/fe3fd90c8199206bec3e83ab154928835cb56930/useful-tools/quick-sharun.sh"
+SHARUN_SHA256="8018db1f62c661c54be2aedef58af0573190ad6c96595ab1d48a57b49537fc87"
 
-cat > "$appdir/usr/share/applications/$id.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=JPEXS Free Flash Decompiler
-Exec=ffdec %f
-Icon=$id
-Categories=Development;
-MimeType=application/x-shockwave-flash;
-EOF
-ln -s "usr/share/applications/$id.desktop" "$appdir/$id.desktop"
-ln -s "usr/share/icons/hicolor/512x512/apps/$id.png" "$appdir/$id.png"
-ln -s "$id.png" "$appdir/.DirIcon"
+export OUTPATH=${OUTPATH:-./dist}
+export OUTNAME=${OUTNAME:-"ffdec_${VERSION}-${ARCH}.AppImage"}
 
-cat > "$appdir/AppRun" <<'EOF'
-#!/usr/bin/env bash
-appdir=${APPDIR:-$(dirname -- "$(readlink -f -- "$0")")}
-export VLC_VERBOSE=-1
+#export UPINFO="gh-releases-zsync|${GITHUB_REPOSITORY%/*}|${GITHUB_REPOSITORY#*/}|latest|*$ARCH.AppImage.zsync"
+export ICON=/usr/share/pixmaps/ffdec.png
+export DESKTOP=/usr/share/applications/ffdec.desktop
 
-java_args=(-Djava.net.preferIPv4Stack=true -Djna.nosys=true -Djava.util.Arrays.useLegacyMergeSort=true)
-memory=${FFDEC_MEMORY-1024m}
-if [[ -n "$memory" ]]; then
-    java_args+=("-Xmx$memory")
-fi
-if [[ -n "${FFDEC_STACK_SIZE:-}" ]]; then
-    java_args+=("-Xss$FFDEC_STACK_SIZE")
-fi
+#Remove leftovers
+rm -rf AppDir "$OUTPATH"
 
-exec "$appdir/usr/lib/jre/bin/java" "${java_args[@]}" -jar "$appdir/usr/lib/ffdec/ffdec.jar" "$@"
-EOF
-chmod +x "$appdir/AppRun"
-ln -s ../../AppRun "$appdir/usr/bin/ffdec"
+# ADD LIBRARIES
+wget --retry-connrefused --tries=30 "$SHARUN_URL" -O ./quick-sharun
+printf '%s  %s\n' "$SHARUN_SHA256" "./quick-sharun" | sha256sum -c -
+chmod +x ./quick-sharun
 
-ARCH=x86_64 VERSION="$version" APPIMAGE_EXTRACT_AND_RUN=1 \
-    "$appimagetool" "$appdir" "$work_dir/$(basename -- "$output")"
-mv -f -- "$work_dir/$(basename -- "$output")" "$output"
+# Download & extract latest JetBrains Runtime
+URL=$(curl -fsSL https://github.com/JetBrains/JetBrainsRuntime/releases/latest |
+    grep -oE 'href="https://cache-redirector\.jetbrains\.com/[^"]*linux-'"$ARCH"'[^"]*\.tar\.gz"' |
+    head -n1 |
+    cut -d '"' -f2)
+
+[[ -n "$URL" ]] || { echo "JBR archive not found for linux-$ARCH"; exit 1; }
+
+curl -fL "$URL" -o jbr.tar.gz
+tar -xzf jbr.tar.gz
+
+# Deploy dependencies
+./quick-sharun \
+	/usr/bin/ffdec \
+	/usr/share/java/ffdec/ffdec.jar
+
+# Bundle jbr (passing the path to sharun doesn't bundle it properly)
+mkdir -p ./AppDir/opt
+cp -a jbr*/ ./AppDir/opt/jbr
+ln -sfn ../opt/jbr/bin/java ./AppDir/bin/java
+
+cp -a /usr/share/java/ffdec/ffdec.jar /usr/share/java/ffdec/lib ./AppDir/bin/
+
+# Turn AppDir into AppImage
+./quick-sharun --make-appimage

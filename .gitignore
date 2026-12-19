@@ -127,3 +127,22 @@ wix/obj/
 /libsrc/ddsreader/dist/
 /libsrc/ddsreader/build/
 /.vscode/
+
+# Kate
+*.kate-swp
+
+# AppImage
+AppDir/
+dist/
+
+*.tar.zst
+*.tar.gz
+
+jbr-*/
+cicd_scripts/git/jpexs
+cicd_scripts/git/ffdec
+cicd_scripts/git/pkg
+cicd_scripts/git/src
+
+quick-sharun*
+get-debloated-pkgs*
