@@ -167,6 +167,7 @@ apiprivate
 apiversioning
 APlan
 apng
+APPDIR
 apperr
 appimage
 applytype
@@ -507,7 +508,6 @@ CCommand
 CCs
 cctx
 CDDL
-cde
 cdff
 cdir
 cdp
@@ -668,7 +668,6 @@ COMQC
 comtext
 condnode
 configfile
-connrefused
 CONSOLIDATIONFAILED
 constantindices
 constantpool
@@ -1317,6 +1316,7 @@ foldersprites
 followsymlinks
 fontastic
 fontclass
+fontconfig
 fontid
 FONTIMAGE
 FONTINFO
@@ -1882,7 +1882,6 @@ jaxrpc
 JBand
 jbomutils
 jboucher
-jbr
 JBreadcrumb
 jcb
 jclass
@@ -1893,7 +1892,6 @@ JDOC
 jdwp
 Jef
 Jelliffe
-jetbrains
 JFIFSOI
 jfiles
 jflex
@@ -1912,6 +1910,7 @@ jlayer
 jlc
 jletter
 jletterdigit
+jli
 jlp
 jmf
 jmods
@@ -2036,6 +2035,7 @@ LCONTROL
 lctx
 LCURLY
 lda
+ldconfig
 Ldef
 ldr
 ldt
@@ -2819,7 +2819,6 @@ Overapproximate
 PACKAGEINTERNALNS
 packagemapper
 PACKAGENAMESPACE
-pacman
 padd
 pagemode
 pagenum
@@ -3389,7 +3388,6 @@ sfb
 sfbcnt
 sfd
 sfile
-sfn
 sfntly
 sfreq
 sft
@@ -4020,11 +4018,11 @@ updatedable
 UPDATENOW
 UPDATEREQUIRED
 upgrademodulepath
-UPINFO
 upravit
 URIEx
 urshift
 URSHIFTEQ
+uruntime
 usb
 USECOUNTCHARS
 USEDEFAULT
@@ -4357,5 +4355,4 @@ zoomnone
 zoomout
 zopieux
 zos
-zsync
 ZWS
