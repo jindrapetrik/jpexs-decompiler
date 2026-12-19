@@ -105,6 +105,8 @@ ags
 Aguilera
 ahoj
 AHollow
+Aikawa
+aikawayataro
 aip
 aircontrols
 aircore
@@ -117,6 +119,7 @@ ALayer
 alertable
 Algorithmen
 alimsoftware
+aliyun
 allcharacters
 ALLCHILDREN
 allh
@@ -164,11 +167,8 @@ apiprivate
 apiversioning
 APlan
 apng
-appdata
-appdir
 apperr
 appimage
-appimagetool
 applytype
 appmenu
 APPWINDOW
@@ -237,6 +237,7 @@ audiosamplesize
 auds
 aufgerufen
 aufruft
+aur
 Authenticode
 autoboxing
 AUTOCHK
@@ -506,6 +507,7 @@ CCommand
 CCs
 cctx
 CDDL
+cde
 cdff
 cdir
 cdp
@@ -666,6 +668,7 @@ COMQC
 comtext
 condnode
 configfile
+connrefused
 CONSOLIDATIONFAILED
 constantindices
 constantpool
@@ -700,6 +703,7 @@ createallsubdirs
 CREATEDIBSECTION
 CREATESTRUCT
 creatingwindow
+creyon
 Cri
 CRM
 CRNG
@@ -1493,6 +1497,7 @@ groupingtable
 GSM
 gstring
 gta
+gtcreyon
 gti
 gts
 GTX
@@ -1877,6 +1882,7 @@ jaxrpc
 JBand
 jbomutils
 jboucher
+jbr
 JBreadcrumb
 jcb
 jclass
@@ -1887,6 +1893,7 @@ JDOC
 jdwp
 Jef
 Jelliffe
+jetbrains
 JFIFSOI
 jfiles
 jflex
@@ -2035,6 +2042,7 @@ ldt
 LDU
 leadlink
 leadsto
+Lednev
 Leeuw
 leftoff
 Lempel
@@ -2042,6 +2050,7 @@ lengthcount
 lenret
 LENTGH
 Lentzsch
+leonidledn
 Lernout
 lessequals
 LESSGREATER
@@ -2210,6 +2219,7 @@ LWA
 LZM
 lzmaprop
 lzmaproperties
+Macabies
 macrodef
 macroend
 Macromed
@@ -2219,6 +2229,7 @@ mai
 mailslot
 mainclass
 mainmovie
+makedepends
 MAKEINTRESOURCE
 malgun
 manifestencoding
@@ -2808,6 +2819,7 @@ Overapproximate
 PACKAGEINTERNALNS
 packagemapper
 PACKAGENAMESPACE
+pacman
 padd
 pagemode
 pagenum
@@ -2878,6 +2890,13 @@ PIII
 pinnable
 pipename
 pixl
+pixmaps
+PKGBUILD
+pkgdesc
+pkgdir
+pkgname
+pkgrel
+pkgver
 placeobject
 PLACETAG
 plaf
@@ -2963,6 +2982,7 @@ prot
 protat
 PROTECTEDNAMESPACE
 protectedns
+protonmail
 PRST
 prvblk
 Psapi
@@ -3369,6 +3389,7 @@ sfb
 sfbcnt
 sfd
 sfile
+sfn
 sfntly
 sfreq
 sft
@@ -3387,6 +3408,7 @@ shapetoolpencil
 SHAPEWITHSTYLE
 sharedobjects
 sharepoint
+sharun
 shead
 SHELLEXECUTEINFO
 SHFILEINFO
@@ -3998,6 +4020,7 @@ updatedable
 UPDATENOW
 UPDATEREQUIRED
 upgrademodulepath
+UPINFO
 upravit
 URIEx
 urshift
@@ -4198,6 +4221,7 @@ XFloat
 Xfm
 XHeight
 xhtmlsyntaxkit
+xiliuya
 xing
 XInstance
 XInteger
@@ -4262,6 +4286,7 @@ xxxxxxx
 xxyy
 YAMAHA
 YAngle
+Yataro
 ybar
 YBefore
 ycc
@@ -4330,5 +4355,7 @@ zoomfit
 zoomin
 zoomnone
 zoomout
+zopieux
 zos
+zsync
 ZWS
