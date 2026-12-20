@@ -30,6 +30,8 @@ import com.jpexs.decompiler.flash.simpleparser.TraitVarConstValueScope;
 import com.jpexs.decompiler.flash.simpleparser.Type;
 import com.jpexs.decompiler.flash.simpleparser.Variable;
 import com.jpexs.decompiler.flash.simpleparser.VariableOrScope;
+import com.jpexs.decompiler.flash.tags.base.ASMSource;
+import com.jpexs.decompiler.flash.types.BUTTONCONDACTION;
 import com.jpexs.decompiler.flash.types.CLIPACTIONRECORD;
 import com.jpexs.decompiler.graph.GraphTargetItem;
 import com.jpexs.helpers.CancellableWorker;
@@ -53,13 +55,24 @@ public class ActionScript2SimpleParser implements SimpleParser {
      */
     private final int swfVersion;
 
+    private final ASMSource targetSource;
+
     /**
      * Constructor
      *
      * @param swf Swf
      */
     public ActionScript2SimpleParser(SWF swf) {
+        this(swf, null);
+    }
+
+    /**
+     * @param swf SWF being edited
+     * @param targetSource Source whose handler syntax is required, or null for standalone parsing
+     */
+    public ActionScript2SimpleParser(SWF swf, ASMSource targetSource) {
         this.swfVersion = swf.version;
+        this.targetSource = targetSource;
     }
 
     private final boolean debugMode = false;
@@ -1641,75 +1654,12 @@ public class ActionScript2SimpleParser implements SimpleParser {
             }
 
             ParsedSymbol symb = lexer.lex();
-            boolean inOnHandler = false;
-
-            if (symb.type == SymbolType.IDENTIFIER && ("on".equals(symb.value) || "onClipEvent".equals(symb.value))) {
-                expectedType(errors, SymbolType.PARENT_OPEN);
-                symb = lexer.lex();
-                boolean condEmpty = true;
-                while (symb.type == SymbolType.IDENTIFIER) {
-                    condEmpty = false;
-                    switch ((String) symb.value) {
-                        case "press":
-                            break;
-                        case "release":
-                            break;
-                        case "releaseOutside":
-                            break;
-                        case "rollOver":
-                            break;
-                        case "rollOut":
-                            break;
-                        case "dragOut":
-                            break;
-                        case "dragOver":
-                            break;
-                        case "initialize":
-                            break;
-                        case "construct":
-                            break;
-                        case "keyPress":
-                            symb = lexer.lex();
-                            expected(errors, symb, lexer.yyline(), SymbolType.STRING);
-                            Integer key = CLIPACTIONRECORD.stringToKey((String) symb.value);
-                            if (key == null) {
-                                errors.add(new SimpleParseException("Invalid key", lexer.yyline(), symb.position));
-                            }
-                            break;
-                        case "keyUp":
-                            break;
-                        case "keyDown":
-                            break;
-                        case "mouseUp":
-                            break;
-                        case "mouseDown":
-                            break;
-                        case "mouseMove":
-                            break;
-                        case "unload":
-                            break;
-                        case "enterFrame":
-                            break;
-                        case "load":
-                            break;
-                        case "data":
-                            break;
-                        default:
-                            errors.add(new SimpleParseException("Unrecognized event type", lexer.yyline(), symb.position));
-                    }
-                    symb = lexer.lex();
-                    if (symb.type == SymbolType.PARENT_CLOSE) {
-                        break;
-                    }
-                    expected(errors, symb, lexer.yyline(), SymbolType.COMMA);
-                    symb = lexer.lex();
-                }
-                expected(errors, symb, lexer.yyline(), SymbolType.PARENT_CLOSE);
-                if (condEmpty) {
-                    errors.add(new SimpleParseException("condition must be non empty", lexer.yyline(), symb.position));
-                }
+            boolean button = targetSource instanceof BUTTONCONDACTION;
+            boolean inOnHandler = button || targetSource instanceof CLIPACTIONRECORD
+                    || (targetSource == null && ActionEventHeader.isHandler(symb));
+            if (inOnHandler) {
+                new ActionEventHeader(lexer, symb, button);
                 expectedType(errors, SymbolType.CURLY_OPEN);
-                inOnHandler = true;
             } else {
                 lexer.pushback(symb);
             }
