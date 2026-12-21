@@ -2,17 +2,18 @@
 set -euo pipefail
 
 dist=$(realpath "$1")
-jre=$(realpath "$2")
+jre_sdk=$(realpath "$2")
 export VERSION=$3
 output=$(realpath -m "$4")
+export OUTPATH=$(dirname -- "$output")
 export OUTNAME=${output##*/}
 
 if [[ ! -r "$dist/ffdec.jar" || ! -r "$dist/lib/ffdec_lib.jar" ]]; then
     echo "Expected a complete FFDec distribution in $dist" >&2
     exit 1
 fi
-if [[ ! -x "$jre/bin/java" || ! -x "$jre/lib/jspawnhelper" || ! -f "$jre/lib/server/libjvm.so" ]]; then
-    echo "Expected a Linux JRE with a server JVM in $jre" >&2
+if [[ ! -x "$jre_sdk/bin/jlink" || ! -d "$jre_sdk/jmods" ]]; then
+    echo "Expected a JetBrains Runtime SDK in $jre_sdk" >&2
     exit 1
 fi
 
@@ -25,9 +26,10 @@ SHARUN_SHA256="8018db1f62c661c54be2aedef58af0573190ad6c96595ab1d48a57b49537fc87"
 work=$(mktemp -d /tmp/ffdec.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-export TMPDIR=$work APPDIR=$work/AppDir OUTPATH=$work
+export TMPDIR=$work APPDIR=$work/AppDir
 id=com.jpexs.decompiler.flash
 export ICON=$work/$id.png DESKTOP=$work/$id.desktop
+
 cp "$dist/icon.png" "$ICON"
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]
@@ -43,32 +45,27 @@ curl -fsSL --retry 3 "$SHARUN_URL" -o quick-sharun
 printf '%s  %s\n' "$SHARUN_SHA256" quick-sharun | sha256sum -c -
 chmod +x quick-sharun
 
-# Include dlopen dependencies (especially Swing/AWT) alongside the Java launcher.
-cp -a "$jre"/{bin,lib} .
-# Arch's ldd expects executable inputs. Only change the copies used for scanning.
-chmod u+x lib/*.so lib/server/libjvm.so
-fontconfig=$(ldconfig -p | awk '$1 == "libfontconfig.so.1" && !found {print $NF; found=1}')
-: "${fontconfig:?Install fontconfig to package Java desktop support}"
-LD_LIBRARY_PATH="$work/lib/server:$work/lib" STRACE_MODE=0 MAIN_BIN=java \
-    ./quick-sharun "$work/bin/java" "$work/lib/jspawnhelper" \
-        "$work"/lib/*.so "$work/lib/server/libjvm.so" "$fontconfig"
+jre=$work/jre
+"$jre_sdk/bin/jlink" \
+    --add-modules java.base,java.compiler,java.desktop,java.logging,java.scripting,jdk.unsupported \
+    --strip-debug --no-header-files --no-man-pages --compress=zip-6 \
+    --output "$jre"
+if [[ ! -x "$jre/bin/java" || ! -x "$jre/lib/jspawnhelper" || ! -f "$jre/lib/server/libjvm.so" ]]; then
+    echo "Expected a Linux JRE with a server JVM after jlink" >&2
+    exit 1
+fi
+find "$jre/lib" -type f -name '*.so' -exec strip --strip-unneeded {} +
 
-# quick-sharun mirrors absolute paths for libraries outside system directories.
-# Java derives java.home from libjli.so, so keep a single JRE layout at AppDir/.
-mv "$APPDIR/lib$work" "$work/scanned-jre"
-cp -a "$jre"/{lib,conf,legal,release} "$APPDIR/"
-# ProcessBuilder launches this helper by its fixed path under java.home.
-ln -sf ../bin/jspawnhelper "$APPDIR/lib/jspawnhelper"
-"$APPDIR/sharun" -g
-cp -a "$dist" "$APPDIR/ffdec"
-mkdir -p "$APPDIR/share/metainfo"
-cp "$dist/$id.metainfo.xml" "$APPDIR/share/metainfo/"
+# Stage the non-ELF FFDec files as a quick-sharun share directory.
+mkdir -p "$work/share"
+cp -a "$dist" "$work/share/ffdec"
 
-# AppRun is sharun. Its bundled dash reads this file without a host shell.
-cat > "$APPDIR/AppRun.sh" <<'EOF'
+# Pass the launcher through quick-sharun so it generates AppRun.sh normally.
+cat > "$work/ffdec" <<'EOF'
+#!/bin/sh
 set -eu
 export VLC_VERBOSE=-1
-set -- -jar "$APPDIR/ffdec/ffdec.jar" "$@"
+set -- -jar "$APPDIR/share/ffdec/ffdec.jar" "$@"
 if [ -n "${FFDEC_STACK_SIZE:-}" ]; then
     set -- "-Xss$FFDEC_STACK_SIZE" "$@"
 fi
@@ -79,11 +76,24 @@ fi
 exec "$APPDIR/bin/java" -Djava.net.preferIPv4Stack=true -Djna.nosys=true \
     -Djava.util.Arrays.useLegacyMergeSort=true "$@"
 EOF
+chmod +x "$work/ffdec"
+# Arch's ldd expects executable inputs.
+chmod u+x "$jre"/lib/*.so "$jre/lib/server/libjvm.so"
+fontconfig=$(ldconfig -p | awk '$1 == "libfontconfig.so.1" && !found {print $NF; found=1}')
+: "${fontconfig:?Install fontconfig to package Java desktop support}"
+LD_LIBRARY_PATH="$jre/lib/server:$jre/lib" STRACE_MODE=0 MAIN_BIN=ffdec \
+    ./quick-sharun "$jre/bin/java" "$work/ffdec" "$jre/lib/jspawnhelper" \
+        "$jre"/lib/*.so "$jre/lib/server/libjvm.so" "$fontconfig" "$work/share/ffdec"
+
+# Keep the JRE layout at AppDir/ because Java derives java.home from libjli.so.
+rm -rf "$APPDIR/lib$work"
+cp -a "$jre/lib" "$jre/conf" "$jre/legal" "$jre/release" "$APPDIR/"
+# ProcessBuilder launches this helper by its fixed path under java.home.
+ln -sf ../bin/jspawnhelper "$APPDIR/lib/jspawnhelper"
+"$APPDIR/sharun" -g
+mkdir -p "$APPDIR/share/metainfo"
+cp "$dist/$id.metainfo.xml" "$APPDIR/share/metainfo/"
 
 unset GITHUB_REPOSITORY
 ./quick-sharun --make-appimage
-# uruntime mode 2 falls back to extraction regardless of image size.
-LC_ALL=C sed -i '0,/URUNTIME_EXTRACT=[0-9]/s//URUNTIME_EXTRACT=2/' "$OUTNAME"
-grep -aq 'URUNTIME_EXTRACT=2' "$OUTNAME"
-mkdir -p "$(dirname "$output")"
-mv -- "$OUTNAME" "$output"
+./quick-sharun --test "$output"
