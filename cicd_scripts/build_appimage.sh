@@ -45,7 +45,6 @@ curl -fsSL --retry 3 "$SHARUN_URL" -o quick-sharun
 printf '%s  %s\n' "$SHARUN_SHA256" quick-sharun | sha256sum -c -
 chmod +x quick-sharun
 
-# Build a minimal JBR runtime with the modules FFDec uses.
 jre=$work/jre
 "$jre_sdk/bin/jlink" \
     --add-modules java.base,java.compiler,java.desktop,java.logging,java.scripting,jdk.unsupported \
