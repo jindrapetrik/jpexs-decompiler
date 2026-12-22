@@ -82,7 +82,11 @@ public class DeleteActionItem extends ActionItem {
             return propertyName.toStringNoQuotes(writer, localData);
         }
         if (object != null) {
-            object.toStringNoQuotes(writer, localData);
+            if (object.getPrecedence() > PRECEDENCE_PRIMARY) {
+                appendMemberObject(object, localData, writer);
+            } else {
+                object.toStringNoQuotes(writer, localData);
+            }
             if ((propertyName instanceof DirectValueActionItem) && ((DirectValueActionItem) propertyName).isString()
                     && (IdentifiersDeobfuscation.isValidName(false, propertyName.toStringNoQuotes(localData)))) {
                 writer.append(".");

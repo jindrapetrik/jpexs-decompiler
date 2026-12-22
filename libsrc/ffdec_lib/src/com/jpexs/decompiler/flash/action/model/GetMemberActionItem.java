@@ -87,7 +87,7 @@ public class GetMemberActionItem extends ActionItem {
         if (As2ClassMemberScope.canShorten(object, memberName, localData)) {
             return stripQuotes(memberName, localData, writer);
         }
-        object.toString(writer, localData);
+        appendMemberObject(object, localData, writer);
         if ((memberName instanceof DirectValueActionItem) && printObfuscatedMemberName) {
             writer.allowWrapHere().append(".");
             StringBuilder sb = new StringBuilder();
