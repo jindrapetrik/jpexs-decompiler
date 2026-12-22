@@ -111,6 +111,27 @@ public abstract class ActionItem extends GraphTargetItem implements Serializable
     }
 
     /**
+     * Appends an object whose member is accessed, in parentheses when needed.
+     * @param object Object
+     * @param localData Local data
+     * @param writer Writer
+     * @return Writer
+     * @throws InterruptedException On interrupt
+     */
+    protected GraphTextWriter appendMemberObject(GraphTargetItem object, LocalData localData, GraphTextWriter writer) throws InterruptedException {
+        boolean parentheses = object.getPrecedence() > PRECEDENCE_PRIMARY
+                || ((object instanceof DirectValueActionItem) && (((DirectValueActionItem) object).value instanceof Long));
+        if (parentheses) {
+            writer.append("(");
+        }
+        object.toString(writer, localData);
+        if (parentheses) {
+            writer.append(")");
+        }
+        return writer;
+    }
+
+    /**
      * Converts item to source including call.
      * @param localData Local data
      * @param gen Generator

@@ -100,7 +100,7 @@ public class NewMethodActionItem extends ActionItem {
         if (As2ClassMemberScope.canShorten(scriptObject, methodName, localData)) {
             methodName.toStringNoQuotes(writer, localData);
         } else {
-            scriptObject.toString(writer, localData);
+            appendMemberObject(scriptObject, localData, writer);
             if (!blankMethod) {
                 if (methodName instanceof DirectValueActionItem) {
                     if (((DirectValueActionItem) methodName).value == Undefined.INSTANCE) {
