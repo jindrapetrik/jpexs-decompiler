@@ -1214,8 +1214,8 @@ public class ActionSourceGenerator implements SourceGenerator {
                     caseIfsOne.add(aif);
                     curCaseExpr.add(aif);
                     ret.addAll(curCaseExpr);
+                    firstCase = false;
                 }
-                firstCase = false;
             }
             caseExprsAll.add(caseExprs);
             caseIfs.add(caseIfsOne);
@@ -1223,6 +1223,10 @@ public class ActionSourceGenerator implements SourceGenerator {
             caseCmds.add(caseCmd);
         }
 
+        if (firstCase) {
+            //no case has taken the switched value from the stack
+            ret.add(new ActionPop());
+        }
         ActionJump defJump = new ActionJump(0, charset);
         ret.add(defJump);
         for (List<Action> caseCmd : caseCmds) {
