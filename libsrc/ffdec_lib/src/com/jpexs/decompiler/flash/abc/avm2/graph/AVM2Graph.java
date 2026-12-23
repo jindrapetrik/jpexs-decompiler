@@ -3507,25 +3507,35 @@ public class AVM2Graph extends Graph {
                 List<SetLocalAVM2Item> foundSetLoc = new ArrayList<>();
                 List<SetLocalAVM2Item> ignoredItems = new ArrayList<>();
 
-                //We need to ignore everything on the right side of && and ||,                
-                list.get(i).visitRecursivelyNoBlock(new AbstractGraphTargetRecursiveVisitor() {
+                //We need to ignore everything on the right side of && and ||
+                //and in both branches of ?:, those are not always evaluated
+                AbstractGraphTargetRecursiveVisitor conditionalVisitor = new AbstractGraphTargetRecursiveVisitor() {
                     @Override
                     public void visit(GraphTargetItem item, Stack<GraphTargetItem> parentStack) {
+                        List<GraphTargetItem> conditional = new ArrayList<>();
                         if ((item instanceof AndItem) || (item instanceof OrItem)) {
-                            BinaryOpItem bo = (BinaryOpItem) item;
-                            bo.getRightSide().visitRecursivelyNoBlock(new AbstractGraphTargetRecursiveVisitor() {
+                            conditional.add(((BinaryOpItem) item).getRightSide());
+                        } else if (item instanceof TernarOpItem) {
+                            conditional.add(((TernarOpItem) item).onTrue);
+                            conditional.add(((TernarOpItem) item).onFalse);
+                        }
+                        for (GraphTargetItem part : conditional) {
+                            if (part instanceof SetLocalAVM2Item) {
+                                ignoredItems.add((SetLocalAVM2Item) part);
+                            }
+                            part.visitRecursivelyNoBlock(new AbstractGraphTargetRecursiveVisitor() {
                                 @Override
                                 public void visit(GraphTargetItem item, Stack<GraphTargetItem> parentStack) {
                                     if (item instanceof SetLocalAVM2Item) {
-                                        if (adata.bottomSetLocals.contains((SetLocalAVM2Item) item)) {
-                                            ignoredItems.add((SetLocalAVM2Item) item);
-                                        }
+                                        ignoredItems.add((SetLocalAVM2Item) item);
                                     }
                                 }
                             });
                         }
                     }
-                });
+                };
+                conditionalVisitor.visit(list.get(i), new Stack<>());
+                list.get(i).visitRecursivelyNoBlock(conditionalVisitor);
 
                 list.get(i).visitRecursivelyNoBlock(new AbstractGraphTargetRecursiveVisitor() {
                     @Override
