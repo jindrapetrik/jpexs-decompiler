@@ -27,8 +27,6 @@ import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instructions;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.InstructionDefinition;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.construction.ConstructSuperIns;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.jumps.JumpIns;
-import com.jpexs.decompiler.flash.abc.avm2.instructions.localregs.KillIns;
-import com.jpexs.decompiler.flash.abc.avm2.instructions.stack.PopScopeIns;
 import com.jpexs.decompiler.flash.abc.avm2.model.AVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.ApplyTypeAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.BooleanAVM2Item;
@@ -120,6 +118,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
@@ -1104,6 +1103,59 @@ public class AVM2SourceGenerator implements SourceGenerator {
         return false;
     }
 
+    private void openBlock(SourceGeneratorLocalData localData, Supplier<List<AVM2Instruction>> leaveCode) {
+        localData.openedBlocks.add(leaveCode);
+        localData.openedBlocksLoops.add(new ArrayList<>(localData.openedLoops));
+    }
+
+    private void closeBlock(SourceGeneratorLocalData localData) {
+        localData.openedBlocks.remove(localData.openedBlocks.size() - 1);
+        localData.openedBlocksLoops.remove(localData.openedBlocksLoops.size() - 1);
+    }
+
+    /**
+     * Leaves opened blocks, the innermost first.
+     *
+     * @param localData Local data
+     * @param loopId Loop to break or continue. Null for return, which leaves the blocks up to the outermost finally.
+     * @return Instructions
+     */
+    private List<AVM2Instruction> leaveBlocks(SourceGeneratorLocalData localData, Long loopId) {
+        List<AVM2Instruction> ret = new ArrayList<>();
+        int needed = 0;
+        for (int i = localData.openedBlocks.size() - 1; i >= 0; i--) {
+            if (loopId != null && !localData.openedBlocksLoops.get(i).contains(loopId)) {
+                break;
+            }
+            List<AVM2Instruction> leaveCode = localData.openedBlocks.get(i).get();
+            ret.addAll(leaveCode);
+            if (loopId != null || leaveCode.stream().anyMatch(leaveIns -> leaveIns.definition instanceof FinallyJumpIns)) {
+                needed = ret.size();
+            }
+        }
+        return ret.subList(0, needed);
+    }
+
+    private Supplier<List<AVM2Instruction>> leaveScope(int register) {
+        return () -> Arrays.asList(ins(AVM2Instructions.PopScope), ins(AVM2Instructions.Kill, register));
+    }
+
+    private Supplier<List<AVM2Instruction>> callFinally(SourceGeneratorLocalData localData, int finallyId) {
+        return () -> {
+            int address = localData.finallyCounter.getOrDefault(finallyId, -1) + 1;
+            localData.finallyCounter.put(finallyId, address);
+            return Arrays.asList(ins(address > Byte.MAX_VALUE ? AVM2Instructions.PushShort : AVM2Instructions.PushByte, address),
+                    ins(new FinallyJumpIns(finallyId), 0),
+                    ins(AVM2Instructions.Label),
+                    ins(AVM2Instructions.Pop),
+                    ins(AVM2Instructions.Label));
+        };
+    }
+
+    private List<AVM2Instruction> restoreFinallyAddress(int register) {
+        return Arrays.asList(AssignableAVM2Item.generateGetLoc(register), ins(AVM2Instructions.ConvertI), ins(AVM2Instructions.Kill, register));
+    }
+
     public int methodHeader(boolean isStatic, int name_index, boolean subMethod, boolean isInterface, boolean isNative, List<MethodBody> callStack, DottedChain pkg, boolean needsActivation, List<AssignableAVM2Item> subvariables, int initScope, boolean hasRest, int line, String classBaseName, String superType, boolean constructor, SourceGeneratorLocalData localData, List<GraphTargetItem> paramTypes, List<String> paramNames, List<GraphTargetItem> paramValues, List<GraphTargetItem> body, GraphTargetItem retType) throws CompilationException {
         //Reference<Boolean> hasArgs = new Reference<>(Boolean.FALSE);
         //calcRegisters(localData,needsActivation,paramNames,subvariables,body, hasArgs);
@@ -1247,6 +1299,9 @@ public class AVM2SourceGenerator implements SourceGenerator {
             registerLines.add(0); //?
 
         } else {
+            if (!subMethod) {
+                localData.scopeStack.add(new LocalRegAVM2Item(null, null, registerNames.size(), null, new TypeItem("global")));
+            }
             registerTypes.add(new TypeItem("global"));
             registerNames.add("this");
             registerLines.add(0); //?
@@ -2440,6 +2495,12 @@ public class AVM2SourceGenerator implements SourceGenerator {
         }
 
         mbCode.addAll(2, sinitcode); //after getlocal0 pushscope
+        int sinitLength = insToBytes(sinitcode).length;
+        for (ABCException exception : mb.exceptions) {
+            exception.start += sinitLength;
+            exception.end += sinitLength;
+            exception.target += sinitLength;
+        }
 
         //abc.addMethodBody(mb);
         scriptInfo.init_index = mb.method_info;
@@ -2970,7 +3031,9 @@ public class AVM2SourceGenerator implements SourceGenerator {
         ret.addAll(AssignableAVM2Item.dupSetTemp(localData, this, tempReg));
         localData.scopeStack.add(new WithObjectAVM2Item(null, null, new LocalRegAVM2Item(null, null, tempReg.getVal(), null, new TypeItem("Object") /*?*/)));
         ret.add(ins(AVM2Instructions.PushWith));
+        openBlock(localData, leaveScope(tempReg.getVal()));
         ret.addAll(generate(localData, item.items));
+        closeBlock(localData);
         ret.add(ins(AVM2Instructions.PopScope));
         ret.addAll(AssignableAVM2Item.killTemp(localData, this, Arrays.asList(tempReg)));
         localData.scopeStack.remove(localData.scopeStack.size() - 1);
@@ -3077,8 +3140,12 @@ public class AVM2SourceGenerator implements SourceGenerator {
         bodies.add(0, ins(AVM2Instructions.Label));
         bodies.add(ins(new BreakJumpIns(item.loop.id), 0));  //There could be two breaks when default clause ends with break, but official compiler does this too, so who cares...
         defOffset = -(insToBytes(bodies).length + casesLen);
+        List<List<AVM2Instruction>> caseBodies = new ArrayList<>();
+        for (List<GraphTargetItem> commands : item.caseCommands) {
+            caseBodies.add(generateToInsList(localData, commands));
+        }
         for (int i = item.caseCommands.size() - 1; i >= 0; i--) {            
-            bodies.addAll(0, generateToInsList(localData, item.caseCommands.get(i)));
+            bodies.addAll(0, caseBodies.get(i));
             bodies.add(0, ins(AVM2Instructions.Label));
             bodiesOffsets.add(0, -(insToBytes(bodies).length + casesLen));
         }
@@ -3126,38 +3193,7 @@ public class AVM2SourceGenerator implements SourceGenerator {
 
     @Override
     public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, BreakItem item) throws CompilationException {
-        List<GraphSourceItem> ret = new ArrayList<>();
-        if (!localData.finallyCatches.isEmpty()) {
-            for (int i = localData.finallyCatches.size() - 1; i >= 0; i--) {
-                if (localData.finallyOpenedLoops.get(i).contains(item.loopId)) {
-                    if (i < localData.finallyCatches.size() - 1) {
-                        ret.add(ins(AVM2Instructions.Label));
-                    }
-                    int clauseId = localData.finallyCatches.get(i);
-                    Integer cnt = localData.finallyCounter.get(clauseId);
-                    if (cnt == null) {
-                        cnt = -1;
-                    }
-                    cnt++;
-                    localData.finallyCounter.put(clauseId, cnt);
-                    ret.addAll(new IntegerValueAVM2Item(null, null, cnt).toSource(localData, this));
-                    ret.add(ins(new FinallyJumpIns(clauseId), 0));
-                    ret.add(ins(AVM2Instructions.Label));
-                    ret.add(ins(AVM2Instructions.Pop));
-                }
-            }
-            ret.add(ins(AVM2Instructions.Label));
-        }
-
-        for (int i = 0; i < localData.catchesOpenedLoops.size(); i++) {
-            List<Long> openedLoops = localData.catchesOpenedLoops.get(i);
-
-            if (openedLoops.contains(item.loopId)) {
-                ret.add(ins(new PopScopeIns()));
-            }
-            ret.add(ins(new KillIns(), localData.catchesTempRegs.get(i)));
-        }
-
+        List<GraphSourceItem> ret = new ArrayList<>(leaveBlocks(localData, item.loopId));
         AVM2Instruction abreak = ins(new BreakJumpIns(item.loopId), 0);
         ret.add(abreak);
         return ret;
@@ -3204,7 +3240,22 @@ public class AVM2SourceGenerator implements SourceGenerator {
     public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, TryAVM2Item item) throws CompilationException {
         List<GraphSourceItem> ret = new ArrayList<>();
 
-        boolean newFinallyReg = false;
+        if (localData.finallyAddressOnStack) {
+            // A thrown exception clears the operand stack, so the try needs the return address in a register.
+            Reference<Integer> addressReg = new Reference<>(0);
+            ret.add(ins(AVM2Instructions.CoerceA));
+            ret.addAll(AssignableAVM2Item.setTemp(localData, this, addressReg));
+            localData.finallyAddressOnStack = false;
+            openBlock(localData, () -> restoreFinallyAddress(addressReg.getVal()));
+            ret.addAll(generate(localData, item));
+            closeBlock(localData);
+            localData.finallyAddressOnStack = true;
+            ret.addAll(restoreFinallyAddress(addressReg.getVal()));
+            killRegister(localData, addressReg.getVal());
+            return ret;
+        }
+
+        boolean outermost = localData.openedBlocks.isEmpty();
         List<ABCException> newex = new ArrayList<>();
         int aloneFinallyEx = -1;
         int finallyEx = -1;
@@ -3228,18 +3279,10 @@ public class AVM2SourceGenerator implements SourceGenerator {
             aex.type_index = 0;
             newex.add(aex);
             finallyEx = newex.size() - 1;
-            if (localData.finallyRegister == -1) {
-                localData.finallyRegister = getFreeRegister(localData);
-                killRegister(localData, localData.finallyRegister); //reuse for catches
-                newFinallyReg = true;
-            }
             finId = finId();
+            openBlock(localData, callFinally(localData, finId));
         }
 
-        if (finallyEx > -1) {
-            localData.finallyCatches.add(finId);
-            localData.finallyOpenedLoops.add(new ArrayList<>(localData.openedLoops));
-        }
         List<AVM2Instruction> tryCmds = generateToInsList(localData, item.tryCommands);
 
         //int i = firstId + item.catchCommands.size() - 1;
@@ -3263,25 +3306,11 @@ public class AVM2SourceGenerator implements SourceGenerator {
             catchCmd.add(ins(AVM2Instructions.Swap));
             catchCmd.add(ins(AVM2Instructions.SetSlot, 1));
 
-            for (AssignableAVM2Item a : item.catchVariables.get(c)) {
-                GraphTargetItem r = a;
-                if (r instanceof UnresolvedAVM2Item) {
-                    r = ((UnresolvedAVM2Item) r).resolvedRoot;
-                }
-                if (r instanceof NameAVM2Item) {
-                    NameAVM2Item n = (NameAVM2Item) r;
-                    if (item.catchExceptions2.get(c).getVariableName().equals(n.getVariableName())) {
-                        n.setSlotScope(localData.scopeStack.size());
-                    }
-                }
-            }
-            localData.catchesTempRegs.add(tempReg.getVal());
             localData.scopeStack.add(new LocalRegAVM2Item(null, null, tempReg.getVal(), null, new TypeItem("Object") /*?*/));
-            localData.catchesOpenedLoops.add(new ArrayList<>(localData.openedLoops));
+            openBlock(localData, leaveScope(tempReg.getVal()));
             catchCmd.addAll(generateToInsList(localData, item.catchCommands.get(c)));
-            localData.catchesOpenedLoops.remove(localData.catchesOpenedLoops.size() - 1);
+            closeBlock(localData);
             localData.scopeStack.remove(localData.scopeStack.size() - 1);
-            localData.catchesTempRegs.remove(localData.catchesTempRegs.size() - 1);
             if (!item.catchCommands.get(c).isEmpty()
                     && ((item.catchCommands.get(c).get(item.catchCommands.get(c).size() - 1) instanceof ContinueItem)
                     || (item.catchCommands.get(c).get(item.catchCommands.get(c).size() - 1) instanceof BreakItem))) {
@@ -3368,6 +3397,7 @@ public class AVM2SourceGenerator implements SourceGenerator {
 
         int defPos = 0;
         if (finallyEx > -1) {
+            closeBlock(localData);
             List<AVM2Instruction> preCatches = new ArrayList<>();
             preCatches.add(0, new ExceptionMarkAVM2Instruction(finallyEx, MARK_E_TARGET));
             for (GraphTargetItem s : localData.scopeStack) {
@@ -3416,8 +3446,6 @@ public class AVM2SourceGenerator implements SourceGenerator {
 
             finallySwitchCmds.add(new ExceptionMarkAVM2Instruction(finallyEx, MARK_E_FINALLYPART));
 
-            int oldReg = localData.finallyRegister;
-            localData.finallyRegister = getFreeRegister(localData);
             Integer cnt = localData.finallyCounter.get(finId);
             if (cnt == null) {
                 cnt = -1;
@@ -3425,9 +3453,11 @@ public class AVM2SourceGenerator implements SourceGenerator {
             defPos = cnt;
             cnt++; //Skip default clause (throw)
             localData.finallyCounter.put(finId, cnt);
+            openBlock(localData, () -> Arrays.asList(ins(AVM2Instructions.Pop)));
+            localData.finallyAddressOnStack = true;
             finallySwitchCmds.addAll(generateToInsList(localData, item.finallyCommands));
-            killRegister(localData, localData.finallyRegister);
-            localData.finallyRegister = oldReg;
+            localData.finallyAddressOnStack = false;
+            closeBlock(localData);
             finSwitchLen = insToBytes(finallySwitchCmds).length;
 
             finSwitch.operands[2] = -finSwitchLen;
@@ -3442,13 +3472,9 @@ public class AVM2SourceGenerator implements SourceGenerator {
         ret.addAll(catches);
         //localData.exceptions.addAll(newex);
 
-        if (finallyEx > -1) {
-            localData.finallyCatches.remove(localData.finallyCatches.size() - 1);
-            localData.finallyOpenedLoops.remove(localData.finallyOpenedLoops.size() - 1);
-        }
-        if (newFinallyReg) {
-            localData.finallyRegister = -1;
+        if (outermost && localData.finallyRegister != -1) {
             killRegister(localData, localData.finallyRegister);
+            localData.finallyRegister = -1;
         }
         int pos = 0;
         int finallyPos = 0;
@@ -3521,39 +3547,7 @@ public class AVM2SourceGenerator implements SourceGenerator {
 
     @Override
     public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, ContinueItem item) throws CompilationException {
-        List<GraphSourceItem> ret = new ArrayList<>();
-
-        if (!localData.finallyCatches.isEmpty()) {
-            for (int i = localData.finallyCatches.size() - 1; i >= 0; i--) {
-                if (localData.finallyOpenedLoops.get(i).contains(item.loopId)) {
-                    if (i < localData.finallyCatches.size() - 1) {
-                        ret.add(ins(AVM2Instructions.Label));
-                    }
-                    int clauseId = localData.finallyCatches.get(i);
-                    Integer cnt = localData.finallyCounter.get(clauseId);
-                    if (cnt == null) {
-                        cnt = -1;
-                    }
-                    cnt++;
-                    localData.finallyCounter.put(clauseId, cnt);
-                    ret.addAll(new IntegerValueAVM2Item(null, null, cnt).toSource(localData, this));
-                    ret.add(ins(new FinallyJumpIns(clauseId), 0));
-                    ret.add(ins(AVM2Instructions.Label));
-                    ret.add(ins(AVM2Instructions.Pop));
-                }
-            }
-            ret.add(ins(AVM2Instructions.Label));
-        }
-
-        for (int i = 0; i < localData.catchesOpenedLoops.size(); i++) {
-            List<Long> openedLoops = localData.catchesOpenedLoops.get(i);
-
-            if (openedLoops.contains(item.loopId)) {
-                ret.add(ins(new PopScopeIns()));
-            }
-            ret.add(ins(new KillIns(), localData.catchesTempRegs.get(i)));
-        }
-
+        List<GraphSourceItem> ret = new ArrayList<>(leaveBlocks(localData, item.loopId));
         AVM2Instruction acontinue = ins(new ContinueJumpIns(item.loopId), 0);
         ret.add(acontinue);
         return ret;
@@ -3572,26 +3566,14 @@ public class AVM2SourceGenerator implements SourceGenerator {
         GraphTargetItem value = item.value;
         value = handleAndOrCoerce(value, localData.returnType);
         ret.addAll(value.toSource(localData, this));
-        if (!localData.finallyCatches.isEmpty()) {
+        List<AVM2Instruction> leaveCode = leaveBlocks(localData, null);
+        if (!leaveCode.isEmpty()) {
+            if (localData.finallyRegister == -1) {
+                localData.finallyRegister = getFreeRegister(localData);
+            }
             ret.add(ins(AVM2Instructions.CoerceA));
             ret.add(AssignableAVM2Item.generateSetLoc(localData.finallyRegister));
-            for (int i = localData.finallyCatches.size() - 1; i >= 0; i--) {
-                if (i < localData.finallyCatches.size() - 1) {
-                    ret.add(ins(AVM2Instructions.Label));
-                }
-                int clauseId = localData.finallyCatches.get(i);
-                Integer cnt = localData.finallyCounter.get(clauseId);
-                if (cnt == null) {
-                    cnt = -1;
-                }
-                cnt++;
-                localData.finallyCounter.put(clauseId, cnt);
-                ret.addAll(new IntegerValueAVM2Item(null, null, cnt).toSource(localData, this));
-                ret.add(ins(new FinallyJumpIns(clauseId), 0));
-                ret.add(ins(AVM2Instructions.Label));
-                ret.add(ins(AVM2Instructions.Pop));
-            }
-            ret.add(ins(AVM2Instructions.Label));
+            ret.addAll(leaveCode);
             ret.add(AssignableAVM2Item.generateGetLoc(localData.finallyRegister));
             ret.add(ins(AVM2Instructions.Kill, localData.finallyRegister));
         }
@@ -3608,27 +3590,7 @@ public class AVM2SourceGenerator implements SourceGenerator {
      * @throws CompilationException On compilation error
      */
     public List<GraphSourceItem> generate(SourceGeneratorLocalData localData, ReturnVoidAVM2Item item) throws CompilationException {
-        List<GraphSourceItem> ret = new ArrayList<>();
-        if (!localData.finallyCatches.isEmpty()) {
-
-            for (int i = 0; i < localData.finallyCatches.size(); i++) {
-                if (i > 0) {
-                    ret.add(ins(AVM2Instructions.Label));
-                }
-                int clauseId = localData.finallyCatches.get(i);
-                Integer cnt = localData.finallyCounter.get(clauseId);
-                if (cnt == null) {
-                    cnt = -1;
-                }
-                cnt++;
-                localData.finallyCounter.put(clauseId, cnt);
-                ret.addAll(new IntegerValueAVM2Item(null, null, cnt).toSource(localData, this));
-                ret.add(ins(new FinallyJumpIns(clauseId), 0));
-                ret.add(ins(AVM2Instructions.Label));
-                ret.add(ins(AVM2Instructions.Pop));
-            }
-            ret.add(ins(AVM2Instructions.Label));
-        }
+        List<GraphSourceItem> ret = new ArrayList<>(leaveBlocks(localData, null));
         ret.add(ins(AVM2Instructions.ReturnVoid));
         return ret;
     }
