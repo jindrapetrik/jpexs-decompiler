@@ -2721,10 +2721,6 @@ public class ActionScript3Parser {
                 ret = new NanAVM2Item(null, null);
 
                 break;*/
-            case INFINITY:
-                ret = new DoubleValueAVM2Item(null, null, Double.POSITIVE_INFINITY);
-
-                break;
             case INTEGER:
                 ret = new IntegerValueAVM2Item(null, null, (Integer) s.value);
 
@@ -2840,8 +2836,14 @@ public class ActionScript3Parser {
             case PRIVATE:
             case PROTECTED:
             case INTERNAL:
-                lexer.pushback(s);
-                ret = name(allOpenedNamespaces, thisType, pkg, needsActivation, false, openedNamespaces, registerVars, inFunction, inMethod, variables, importedClasses, abc);
+                if ("NaN".equals(s.value)) {
+                    ret = new DoubleValueAVM2Item(null, null, Double.NaN);
+                } else if ("Infinity".equals(s.value)) {
+                    ret = new DoubleValueAVM2Item(null, null, Double.POSITIVE_INFINITY);
+                } else {
+                    lexer.pushback(s);
+                    ret = name(allOpenedNamespaces, thisType, pkg, needsActivation, false, openedNamespaces, registerVars, inFunction, inMethod, variables, importedClasses, abc);
+                }
                 allowMemberOrCall = true;
 
                 break;
