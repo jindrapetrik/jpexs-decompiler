@@ -867,6 +867,24 @@ public class Multiname {
     }
 
     /**
+     * Compares package-qualified names across ABC constant pools.
+     * @param constants Constant pool of this name
+     * @param other Name to compare
+     * @param otherConstants Constant pool of the other name
+     * @return Whether both names have the same raw package and identifier
+     */
+    public boolean hasSamePackageQName(AVM2ConstantPool constants, Multiname other, AVM2ConstantPool otherConstants) {
+        if (kind != QNAME || name_index <= 0 || other == null || other.kind != QNAME || other.name_index <= 0
+                || !Objects.equals(constants.getString(name_index), otherConstants.getString(other.name_index))) {
+            return false;
+        }
+        Namespace ns = getNamespace(constants);
+        Namespace otherNs = other.getNamespace(otherConstants);
+        return ns != null && otherNs != null && ns.kind == Namespace.KIND_PACKAGE && otherNs.kind == Namespace.KIND_PACKAGE
+                && Objects.equals(ns.getRawName(constants), otherNs.getRawName(otherConstants));
+    }
+
+    /**
      * Gets simple namespace name as dottedchain. Ignores swf api versioning.
      *
      * @param constants Constant pool

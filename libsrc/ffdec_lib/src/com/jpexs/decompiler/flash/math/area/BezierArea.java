@@ -130,9 +130,35 @@ public strictfp class BezierArea implements Shape, Cloneable {
         }
     }
 
+    /**
+     * Returns an outline suitable for even-odd filling, preserving the original
+     * segments unless the two winding rules produce different filled regions.
+     *
+     * @param shape Source outline
+     * @return The original shape or its resolved non-zero boundary
+     */
+    public static Shape forEvenOddFill(Shape shape) {
+        PathIterator pi = shape.getPathIterator(null);
+        if (pi.getWindingRule() == PathIterator.WIND_EVEN_ODD || shape instanceof BezierArea) {
+            return shape;
+        }
+        AreaOp.NZWindOp op = new AreaOp.NZWindOp();
+        Vector<Curve> boundary = pathToCurves(pi, op);
+        if (!op.differsFromEvenOdd()) {
+            return shape;
+        }
+        BezierArea area = new BezierArea();
+        area.curves = boundary;
+        return area;
+    }
+
     private static Vector<Curve> pathToCurves(PathIterator pi) {
+        return pathToCurves(pi, pi.getWindingRule() == PathIterator.WIND_EVEN_ODD
+                ? new AreaOp.EOWindOp() : new AreaOp.NZWindOp());
+    }
+
+    private static Vector<Curve> pathToCurves(PathIterator pi, AreaOp operator) {
         Vector<Curve> curves = new Vector<>();
-        int windingRule = pi.getWindingRule();
         // coords array is big enough for holding:
         //     coordinates returned from currentSegment (6)
         //     OR
@@ -189,12 +215,6 @@ public strictfp class BezierArea implements Shape, Cloneable {
             pi.next();
         }
         Curve.insertLine(curves, curx, cury, movx, movy);
-        AreaOp operator;
-        if (windingRule == PathIterator.WIND_EVEN_ODD) {
-            operator = new AreaOp.EOWindOp();
-        } else {
-            operator = new AreaOp.NZWindOp();
-        }
         return operator.calculate(curves, EmptyCurves);
     }
 

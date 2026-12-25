@@ -20,12 +20,19 @@ import com.jpexs.decompiler.flash.abc.avm2.model.CoerceAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.ConvertAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.DoubleValueAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.IntegerValueAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.LocalRegAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.NameValuePair;
 import com.jpexs.decompiler.flash.abc.avm2.model.NewArrayAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.NewObjectAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.NullAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.PostDecrementAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.PostIncrementAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.SetLocalAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.StringAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.UndefinedAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.clauses.DeclarationAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.operations.PreDecrementAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.operations.PreIncrementAVM2Item;
 import com.jpexs.decompiler.flash.ecma.ArrayType;
 import com.jpexs.decompiler.flash.ecma.Null;
 import com.jpexs.decompiler.flash.ecma.ObjectType;
@@ -110,6 +117,42 @@ public class AVM2GraphTargetDialect extends GraphTargetDialect {
     @Override
     public boolean doesAllowMultilevelBreaks() {
         return true;
+    }
+
+    @Override
+    public boolean isForLoopCounter(GraphTargetItem initializer, GraphTargetItem counter, GraphTargetItem update) {
+        if (initializer instanceof DeclarationAVM2Item) {
+            DeclarationAVM2Item declaration = (DeclarationAVM2Item) initializer;
+            if (!declaration.showValue) {
+                return false;
+            }
+            initializer = declaration.assignment;
+        }
+        if (!(initializer instanceof SetLocalAVM2Item) || !(counter instanceof LocalRegAVM2Item)) {
+            return false;
+        }
+        SetLocalAVM2Item assignment = (SetLocalAVM2Item) initializer;
+        if (assignment.hideValue || assignment.compoundOperator != null
+                || assignment.regIndex != ((LocalRegAVM2Item) counter).regIndex) {
+            return false;
+        }
+        GraphTargetItem updated;
+        if (update instanceof PostIncrementAVM2Item) {
+            updated = ((PostIncrementAVM2Item) update).object;
+        } else if (update instanceof PostDecrementAVM2Item) {
+            updated = ((PostDecrementAVM2Item) update).object;
+        } else if (update instanceof PreIncrementAVM2Item || update instanceof PreDecrementAVM2Item) {
+            updated = update.value;
+        } else if (update instanceof SetLocalAVM2Item) {
+            SetLocalAVM2Item compound = (SetLocalAVM2Item) update;
+            if (compound.hideValue || (!"+".equals(compound.compoundOperator) && !"-".equals(compound.compoundOperator))) {
+                return false;
+            }
+            updated = compound.getObject();
+        } else {
+            return false;
+        }
+        return counter.valueEquals(updated);
     }
     
     @Override

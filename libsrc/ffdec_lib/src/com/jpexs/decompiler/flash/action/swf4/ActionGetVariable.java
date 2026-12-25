@@ -77,13 +77,13 @@ public class ActionGetVariable extends Action {
     @Override
     public void translate(Set<String> usedDeobfuscations, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, GraphSourceItem lineStartAction, TranslateStack stack, List<GraphTargetItem> output, HashMap<Integer, String> regNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, int staticOperation, String path) {
         GraphTargetItem name = stack.pop();
-        String nameStr;
+        String nameStr = null;
         if (name instanceof DirectValueActionItem) {
             nameStr = name.toStringNoQuotes(LocalData.empty);
-        } else {
+        } else if (name.isCompileTime()) {
             nameStr = EcmaScript.toString(name.getResult());
         }
-        GraphTargetItem computedVal = variables.get(nameStr);
+        GraphTargetItem computedVal = nameStr == null ? null : variables.get(nameStr);
         if (name instanceof DirectValueActionItem && ((DirectValueActionItem) name).value.equals("/:$version")) {
             stack.push(new GetVersionActionItem(this, lineStartAction));
         } else if (!(name instanceof DirectValueActionItem) && !(name instanceof GetVariableActionItem)) {

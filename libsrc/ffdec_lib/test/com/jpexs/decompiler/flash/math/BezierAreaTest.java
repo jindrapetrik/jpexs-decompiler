@@ -26,6 +26,46 @@ import org.testng.annotations.Test;
 public class BezierAreaTest {
 
     @Test
+    public void evenOddGlyphKeepsCounterAndFillsTailOverlap() {
+        Path2D glyph = new Path2D.Double(Path2D.WIND_NON_ZERO);
+        glyph.append(new Rectangle2D.Double(0, 0, 100, 100), false);
+        // Opposite winding creates the hole in the bowl of a Q.
+        glyph.moveTo(20, 20);
+        glyph.lineTo(20, 80);
+        glyph.lineTo(80, 80);
+        glyph.lineTo(80, 20);
+        glyph.closePath();
+        Assert.assertSame(BezierArea.forEvenOddFill(glyph), glyph);
+
+        glyph.moveTo(45, 90);
+        glyph.lineTo(60, 90);
+        glyph.quadTo(60, 120, 80, 130);
+        glyph.lineTo(60, 130);
+        glyph.quadTo(45, 120, 45, 90);
+        glyph.closePath();
+        Path2D result = new Path2D.Double(Path2D.WIND_EVEN_ODD);
+        result.append(BezierArea.forEvenOddFill(glyph), false);
+        Assert.assertTrue(result.contains(52, 95));
+        Assert.assertTrue(result.contains(55, 110));
+        Assert.assertFalse(result.contains(50, 50));
+        glyph.setWindingRule(Path2D.WIND_EVEN_ODD);
+        Assert.assertSame(BezierArea.forEvenOddFill(glyph), glyph);
+    }
+
+    @Test
+    public void coincidentEdgesCountAsOneGroupForWindingComparison() {
+        Path2D glyph = new Path2D.Double();
+        Rectangle2D box = new Rectangle2D.Double(0, 0, 100, 100);
+        glyph.append(box, false);
+        glyph.append(box, false);
+        Path2D result = new Path2D.Double(Path2D.WIND_EVEN_ODD);
+        result.append(BezierArea.forEvenOddFill(glyph), false);
+        Assert.assertTrue(result.contains(50, 50));
+        glyph.append(box, false);
+        Assert.assertSame(BezierArea.forEvenOddFill(glyph), glyph);
+    }
+
+    @Test
     public void largeCurvedAreaKeepsWholeContours() {
         Path2D path = new Path2D.Double(Path2D.WIND_EVEN_ODD);
         // Stagger the curved contours so many edges are active in the same sweep rows.

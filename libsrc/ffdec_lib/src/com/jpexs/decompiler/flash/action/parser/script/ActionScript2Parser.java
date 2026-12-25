@@ -144,7 +144,6 @@ import com.jpexs.decompiler.flash.tags.DoInitActionTag;
 import com.jpexs.decompiler.flash.tags.base.ASMSource;
 import com.jpexs.decompiler.flash.types.BUTTONCONDACTION;
 import com.jpexs.decompiler.flash.types.CLIPACTIONRECORD;
-import com.jpexs.decompiler.flash.types.CLIPEVENTFLAGS;
 import com.jpexs.decompiler.graph.CompilationException;
 import com.jpexs.decompiler.graph.GraphSourceItem;
 import com.jpexs.decompiler.graph.GraphTargetDialect;
@@ -268,7 +267,7 @@ public class ActionScript2Parser {
      * SWF
      */
     private SWF swf;
-    
+
     /**
      * SWF profile
      */
@@ -551,11 +550,11 @@ public class ActionScript2Parser {
 
         return null;
     }
-    
+
     private void fetchGettersSetters(List<String> parts, Set<String> superGetProperties, Set<String> superSetProperties) {
         if (parts == null) {
             return;
-        }         
+        }
         String fullExtendsName = String.join(".", parts);
 
         String clsName = parts.remove(parts.size() - 1);
@@ -571,7 +570,7 @@ public class ActionScript2Parser {
         if (extendsAsm == null) {
             return;
         }
-        
+
         List<GraphTargetItem> list = extendsAsm.getActionsToTree();
         for (GraphTargetItem it2 : list) {
             if (it2 instanceof ClassActionItem) {
@@ -595,7 +594,7 @@ public class ActionScript2Parser {
                     fetchGettersSetters(getMembersPath(cai.extendsOp), superGetProperties, superSetProperties);
                 }
             }
-        }        
+        }
     }
 
     private GraphTargetItem traits(boolean isInterface, GraphTargetItem nameStr, GraphTargetItem extendsStr, List<GraphTargetItem> implementsStr, List<VariableActionItem> variables, List<FunctionActionItem> functions, boolean inTellTarget, Reference<Boolean> hasEval) throws IOException, ActionParseException, InterruptedException {
@@ -608,7 +607,7 @@ public class ActionScript2Parser {
         if (extendsStr != null) {
             fetchGettersSetters(getMembersPath(extendsStr), superGetProperties, superSetProperties);
         }
-        
+
         thisGetProperties.addAll(superGetProperties);
         thisSetProperties.addAll(superSetProperties);
 
@@ -845,7 +844,7 @@ public class ActionScript2Parser {
                         }
                     }
                 }
-                
+
                 if (si instanceof DeleteActionItem) {
                     DeleteActionItem d = (DeleteActionItem) si;
                     if (d.propertyName instanceof DirectValueActionItem
@@ -2453,10 +2452,17 @@ public class ActionScript2Parser {
             case IDENTIFIER:
             case THIS:
             case SUPER:
-                Reference<Boolean> allowMemberOrCallRef = new Reference<>(allowMemberOrCall);
-                ret = handleVariable(s, ret, variables, allowMemberOrCallRef, inWith, inFunction, inMethod, inTellTarget, functions, hasEval);
-                allowMemberOrCall = allowMemberOrCallRef.getVal();
-
+                if ("NaN".equals((String) s.value)) {
+                    ret = new DirectValueActionItem(Double.NaN);
+                    allowMemberOrCall = true;
+                } else if ("Infinity".equals((String) s.value)) {
+                    ret = new DirectValueActionItem(Double.POSITIVE_INFINITY);
+                    allowMemberOrCall = true;
+                } else {
+                    Reference<Boolean> allowMemberOrCallRef = new Reference<>(allowMemberOrCall);
+                    ret = handleVariable(s, ret, variables, allowMemberOrCallRef, inWith, inFunction, inMethod, inTellTarget, functions, hasEval);
+                    allowMemberOrCall = allowMemberOrCallRef.getVal();
+                }
                 break;
             default:
 
@@ -2649,169 +2655,9 @@ public class ActionScript2Parser {
             lexer.setCaseSensitiveIdentifiers(true);
         }
 
-        BUTTONCONDACTION newButtonCond = new BUTTONCONDACTION();
-
-        if (targetSource instanceof BUTTONCONDACTION) {
-            ParsedSymbol symb = lex();
-            if (symb.type != SymbolType.IDENTIFIER || !"on".equals(symb.value)) {
-                throw new ActionParseException("on keyword expected but " + symb + " found", lexer.yyline());
-            }
-            expectedType(SymbolType.PARENT_OPEN);
-            symb = lex();
-            boolean condEmpty = true;
-            while (symb.type == SymbolType.IDENTIFIER) {
-                condEmpty = false;
-                switch ((String) symb.value) {
-                    case "press":
-                        newButtonCond.condOverUpToOverDown = true;
-                        break;
-                    case "release":
-                        newButtonCond.condOverDownToOverUp = true;
-                        break;
-                    case "releaseOutside":
-                        newButtonCond.condOutDownToIdle = true;
-                        break;
-                    case "rollOver":
-                        newButtonCond.condIdleToOverUp = true;
-                        break;
-                    case "rollOut":
-                        newButtonCond.condOverUpToIddle = true;
-                        break;
-                    case "dragOut":
-                        newButtonCond.condOverDownToOutDown = true;
-                        break;
-                    case "dragOver":
-                        newButtonCond.condOutDownToOverDown = true;
-                        break;
-                    case "keyPress":
-                        symb = lex();
-                        expected(symb, lexer.yyline(), SymbolType.STRING);
-                        Integer key = CLIPACTIONRECORD.stringToKey((String) symb.value);
-                        if (key == null) {
-                            throw new ActionParseException("Invalid key", lexer.yyline());
-                        }
-                        newButtonCond.condKeyPress = key;
-                        break;
-                    default:
-                        throw new ActionParseException("Unrecognized event type", lexer.yyline());
-                }
-                symb = lex();
-                if (symb.type == SymbolType.PARENT_CLOSE) {
-                    break;
-                }
-                expected(symb, lexer.yyline(), SymbolType.COMMA);
-                symb = lex();
-            }
-            expected(symb, lexer.yyline(), SymbolType.PARENT_CLOSE);
-            if (condEmpty) {
-                throw new ActionParseException("condition must be non empty", lexer.yyline());
-            }
-            expectedType(SymbolType.CURLY_OPEN);
-        }
-
-        CLIPEVENTFLAGS newClipEventFlags = new CLIPEVENTFLAGS();
-        int newClipActionRecordKey = 0;
-        if (targetSource instanceof CLIPACTIONRECORD) {
-            ParsedSymbol symb = lex();
-            if (symb.type != SymbolType.IDENTIFIER || (!"on".equals(symb.value) && !"onClipEvent".equals(symb.value))) {
-                throw new ActionParseException("on or onClipEvent keyword expected but " + symb + " found", lexer.yyline());
-            }
-            expectedType(SymbolType.PARENT_OPEN);
-            if ("on".equals(symb.value)) {
-                symb = lex();
-                boolean condEmpty = true;
-                while (symb.type == SymbolType.IDENTIFIER) {
-                    condEmpty = false;
-                    switch ((String) symb.value) {
-                        case "press":
-                            newClipEventFlags.clipEventPress = true;
-                            break;
-                        case "release":
-                            newClipEventFlags.clipEventRelease = true;
-                            break;
-                        case "releaseOutside":
-                            newClipEventFlags.clipEventReleaseOutside = true;
-                            break;
-                        case "rollOver":
-                            newClipEventFlags.clipEventRollOver = true;
-                            break;
-                        case "rollOut":
-                            newClipEventFlags.clipEventRollOut = true;
-                            break;
-                        case "dragOut":
-                            newClipEventFlags.clipEventDragOut = true;
-                            break;
-                        case "dragOver":
-                            newClipEventFlags.clipEventDragOver = true;
-                            break;
-                        case "initialize":
-                            newClipEventFlags.clipEventInitialize = true;
-                            break;
-                        case "construct":
-                            newClipEventFlags.clipEventConstruct = true;
-                            break;
-
-                        case "keyPress":
-                            symb = lex();
-                            expected(symb, lexer.yyline(), SymbolType.STRING);
-                            Integer key = CLIPACTIONRECORD.stringToKey((String) symb.value);
-                            if (key == null) {
-                                throw new ActionParseException("Invalid key", lexer.yyline());
-                            }
-                            newClipActionRecordKey = key;
-                            newClipEventFlags.clipEventKeyPress = true;
-                            break;
-                        default:
-                            throw new ActionParseException("Unrecognized event type", lexer.yyline());
-                    }
-                    symb = lex();
-                    if (symb.type == SymbolType.PARENT_CLOSE) {
-                        break;
-                    }
-                    expected(symb, lexer.yyline(), SymbolType.COMMA);
-                    symb = lex();
-                }
-                expected(symb, lexer.yyline(), SymbolType.PARENT_CLOSE);
-                if (condEmpty) {
-                    throw new ActionParseException("condition must be non empty", lexer.yyline());
-                }
-            } else if ("onClipEvent".equals(symb.value)) {
-                symb = lex();
-                expected(symb, lexer.yyline(), SymbolType.IDENTIFIER);
-
-                switch ((String) symb.value) {
-                    case "keyUp":
-                        newClipEventFlags.clipEventKeyUp = true;
-                        break;
-                    case "keyDown":
-                        newClipEventFlags.clipEventKeyDown = true;
-                        break;
-                    case "mouseUp":
-                        newClipEventFlags.clipEventMouseUp = true;
-                        break;
-                    case "mouseDown":
-                        newClipEventFlags.clipEventMouseDown = true;
-                        break;
-                    case "mouseMove":
-                        newClipEventFlags.clipEventMouseMove = true;
-                        break;
-                    case "unload":
-                        newClipEventFlags.clipEventUnload = true;
-                        break;
-                    case "enterFrame":
-                        newClipEventFlags.clipEventEnterFrame = true;
-                        break;
-                    case "load":
-                        newClipEventFlags.clipEventLoad = true;
-                        break;
-                    case "data":
-                        newClipEventFlags.clipEventData = true;
-                        break;
-                    default:
-                        throw new ActionParseException("Unrecognized clipEvent type", lexer.yyline());
-                }
-                expectedType(SymbolType.PARENT_CLOSE);
-            }
+        ActionEventHeader header = null;
+        if (targetSource instanceof BUTTONCONDACTION || targetSource instanceof CLIPACTIONRECORD) {
+            header = new ActionEventHeader(lexer, lex(), targetSource instanceof BUTTONCONDACTION);
             expectedType(SymbolType.CURLY_OPEN);
         }
 
@@ -2847,7 +2693,7 @@ public class ActionScript2Parser {
             }
         }
 
-        if ((targetSource instanceof BUTTONCONDACTION) || (targetSource instanceof CLIPACTIONRECORD)) {
+        if (header != null) {
             expectedType(SymbolType.CURLY_CLOSE);
         }
 
@@ -2855,24 +2701,18 @@ public class ActionScript2Parser {
             throw new ActionParseException("Parsing finished before end of the file", lexer.yyline());
         }
         if (targetSource instanceof BUTTONCONDACTION) {
-            BUTTONCONDACTION targetButtonCond = (BUTTONCONDACTION) targetSource;
-            targetButtonCond.condIdleToOverDown = newButtonCond.condIdleToOverDown;
-            targetButtonCond.condIdleToOverUp = newButtonCond.condIdleToOverUp;
-            targetButtonCond.condOutDownToIdle = newButtonCond.condOutDownToIdle;
-            targetButtonCond.condOutDownToOverDown = newButtonCond.condOutDownToOverDown;
-            targetButtonCond.condOverDownToIdle = newButtonCond.condOverDownToIdle;
-            targetButtonCond.condOverDownToOutDown = newButtonCond.condOverDownToOutDown;
-            targetButtonCond.condOverDownToOverUp = newButtonCond.condOverDownToOverUp;
-            targetButtonCond.condOverUpToIddle = newButtonCond.condOverUpToIddle;
-            targetButtonCond.condOverUpToOverDown = newButtonCond.condOverUpToOverDown;
-            targetButtonCond.condKeyPress = newButtonCond.condKeyPress;
-        }
-
-        if (targetSource instanceof CLIPACTIONRECORD) {
-            CLIPACTIONRECORD targetClipActionRecord = (CLIPACTIONRECORD) targetSource;
-            targetClipActionRecord.eventFlags = newClipEventFlags;
-            targetClipActionRecord.keyCode = newClipActionRecordKey;
-            targetClipActionRecord.getParentClipActions().calculateAllEventFlags();
+            header.applyTo((BUTTONCONDACTION) targetSource);
+        } else if (targetSource instanceof CLIPACTIONRECORD) {
+            CLIPACTIONRECORD record = (CLIPACTIONRECORD) targetSource;
+            // A single SWF record can have more triggers than its AS header can
+            // express. Keep those flags when only the handler body was edited.
+            if (record.eventFlags == null || !record.eventFlags.getHeader(header.keyCode, false).equals(header.flags.getHeader(header.keyCode, false))) {
+                record.eventFlags = header.flags;
+            }
+            record.keyCode = header.keyCode;
+            if (record.getParentClipActions() != null) {
+                record.getParentClipActions().calculateAllEventFlags();
+            }
         }
         return retTree;
     }

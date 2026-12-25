@@ -30,6 +30,7 @@ import com.jpexs.decompiler.flash.action.fastactionlist.ActionItem;
 import com.jpexs.decompiler.flash.action.fastactionlist.FastActionList;
 import com.jpexs.decompiler.flash.action.fastactionlist.FastActionListIterator;
 import com.jpexs.decompiler.flash.action.special.ActionEnd;
+import com.jpexs.decompiler.flash.action.special.ActionStore;
 import com.jpexs.decompiler.flash.action.swf4.ActionAdd;
 import com.jpexs.decompiler.flash.action.swf4.ActionAnd;
 import com.jpexs.decompiler.flash.action.swf4.ActionAsciiToChar;
@@ -75,6 +76,7 @@ import com.jpexs.decompiler.flash.action.swf5.ActionInitArray;
 import com.jpexs.decompiler.flash.action.swf5.ActionInitObject;
 import com.jpexs.decompiler.flash.action.swf5.ActionLess2;
 import com.jpexs.decompiler.flash.action.swf5.ActionModulo;
+import com.jpexs.decompiler.flash.action.swf5.ActionNewObject;
 import com.jpexs.decompiler.flash.action.swf5.ActionPushDuplicate;
 import com.jpexs.decompiler.flash.action.swf5.ActionReturn;
 import com.jpexs.decompiler.flash.action.swf5.ActionToNumber;
@@ -89,12 +91,15 @@ import com.jpexs.decompiler.flash.configuration.Configuration;
 import com.jpexs.decompiler.flash.ecma.EcmaScript;
 import com.jpexs.decompiler.flash.helpers.SWFDecompilerAdapter;
 import com.jpexs.decompiler.flash.helpers.collections.FixItemCounterStack;
+import com.jpexs.decompiler.graph.GraphSourceItemContainer;
 import com.jpexs.decompiler.graph.GraphTargetItem;
 import com.jpexs.decompiler.graph.model.FalseItem;
 import com.jpexs.decompiler.graph.model.PushItem;
 import com.jpexs.helpers.CancellableWorker;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -126,28 +131,26 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         fastActions.expandPushes();
         Map<String, Object> fakeFunctions = getFakeFunctionResults(fastActions);
         removeObfuscationAtEntry(fastActions, fakeFunctions);
+        removeObfuscationInFlowOrder(fastActions, fakeFunctions);
         boolean changed = true;
         boolean useVariables = false;
+        // Keep the original jump targets even beyond a function's declared
+        // end. Its body may also be entered from a different function, whose
+        // execution range has a different end.
         while (changed) {
             while (changed) {
-                while (changed) {
-                    changed = removeGetTimes(fastActions);
-                    changed |= removeObfuscationIfs(fastActions, fakeFunctions, useVariables);
-                    actions.setActions(fastActions.toActionList());
-                    changed |= ActionListReader.fixConstantPools(null, actions);
-                    if (!changed && !useVariables) {
-                        useVariables = true;
-                        changed = true;
-                    }
-                }
-                if (Configuration.deobfuscateAs12RemoveInvalidNamesAssignments.get()) {
-                    changed = removeObfuscatedUnusedVariables(fastActions);
-                    actions.setActions(fastActions.toActionList());
+                changed = removeGetTimes(fastActions);
+                changed |= removeObfuscationIfs(fastActions, fakeFunctions, useVariables);
+                actions.setActions(fastActions.toActionList());
+                changed |= ActionListReader.fixConstantPools(null, actions);
+                if (!changed && !useVariables) {
+                    useVariables = true;
+                    changed = true;
                 }
             }
-            changed = updateJumpsAfterFunction(fastActions);
-            if (changed) {
-                useVariables = false;
+            if (Configuration.deobfuscateAs12RemoveInvalidNamesAssignments.get()) {
+                changed = removeObfuscatedUnusedVariables(fastActions);
+                actions.setActions(fastActions.toActionList());
             }
         }
     }
@@ -180,60 +183,6 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                 break;
             }
         }
-    }
-
-    private static boolean updateJumpsAfterFunction(FastActionList list) {
-        Stack<ActionItem> functionEnds = new Stack<>();
-        boolean changed = false;
-        FastActionListIterator iterator = list.iterator();
-        while (iterator.hasNext()) {
-            ActionItem ai = iterator.next();
-            Action a = ai.action;
-            ActionItem currentFunctionEnd = null;
-
-            while (!functionEnds.isEmpty()) {
-                currentFunctionEnd = functionEnds.peek();
-
-                if (a.getAddress() >= currentFunctionEnd.action.getAddress()) {
-                    functionEnds.pop();
-                    currentFunctionEnd = null;
-                } else {
-                    break;
-                }
-            }
-            if (a instanceof ActionDefineFunction) {
-                //ActionDefineFunction f = (ActionDefineFunction) a;
-                functionEnds.push(ai.getContainerLastActions().get(0).next);
-            }
-            if (a instanceof ActionDefineFunction2) {
-                //ActionDefineFunction2 f = (ActionDefineFunction2) a;               
-                functionEnds.push(ai.getContainerLastActions().get(0).next);
-            }
-            ai.getContainerLastActions();
-            if (currentFunctionEnd != null) {
-                if (a instanceof ActionJump) {
-                    ActionJump jump = (ActionJump) a;
-                    long targetAddress = jump.getTargetAddress();
-                    if (targetAddress > currentFunctionEnd.action.getAddress()) {
-                        //System.err.println("Jump after function at " + Helper.formatAddress(a.getFileOffset()));                        
-                        //jump.setJumpOffset((int) (currentMaxAddress - (jump.getAddress() + jump.getBytesLength())));
-                        ai.setJumpTarget(currentFunctionEnd);
-                        changed = true;
-                    }
-                }
-                if (a instanceof ActionIf) {
-                    ActionIf aIf = (ActionIf) a;
-                    long targetAddress = aIf.getTargetAddress();
-                    if (targetAddress > currentFunctionEnd.action.getAddress()) {
-                        //System.err.println("Jump after function at " + Helper.formatAddress(a.getFileOffset()));
-                        //aIf.setJumpOffset((int) (currentMaxAddress - (aIf.getAddress() + aIf.getBytesLength())));
-                        ai.setJumpTarget(currentFunctionEnd);
-                        changed = true;
-                    }
-                }
-            }
-        }
-        return changed;
     }
 
     private boolean removeGetTimes(FastActionList actions) throws InterruptedException {
@@ -358,9 +307,79 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         ExecutionResult result = new ExecutionResult();
         FastActionListIterator iterator = actions.iterator();
         ActionItem entry = iterator.next();
-        executeActions(entry, localData, getConstantPool(actions), result, fakeFunctions, true, true);
+        executeActions(entry, localData, getConstantPool(actions), result, fakeFunctions, true, true, getLoopHeaders(actions));
         if (result.item != null && result.resultValue == null) {
-            replaceExecutionResult(actions, iterator, entry, result);
+            replaceExecutionResult(actions, iterator, entry, result, false);
+        }
+    }
+
+    /**
+     * Prefer reachable paths from the entry over the physical instruction
+     * order. An opaque branch after a real operation can otherwise keep large
+     * blocks of decoy instructions alive during the general passes.
+     */
+    private void removeObfuscationInFlowOrder(FastActionList actions, Map<String, Object> fakeFunctions) throws InterruptedException {
+        actions.removeUnreachableActions();
+        Set<ActionItem> visited = new HashSet<>();
+        Deque<ActionItem> pending = new ArrayDeque<>();
+        if (!actions.isEmpty()) {
+            pending.add(actions.first());
+        }
+        Map<ActionItem, ActionConstantPool> pools = getKnownConstantPools(actions);
+        Set<ActionItem> loopHeaders = getLoopHeaders(actions);
+        LocalDataArea localData = new LocalDataArea(new Stage(null), true);
+        localData.stack = new FixItemCounterStack();
+        ExecutionResult result = new ExecutionResult();
+        while (!pending.isEmpty()) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            ActionItem item = pending.removeLast();
+            if (!visited.add(item)) {
+                continue;
+            }
+            localData.clear();
+            // Real operations may change variables or consume stack values.
+            // Only fold a new, self-contained constant prefix after them.
+            localData.checkStackSize = true;
+            result.clear();
+            ActionItem stoppedAt = executeActions(item, localData, pools.get(item), result, fakeFunctions, false, false, loopHeaders);
+            if (result.item != null && result.resultValue == null) {
+                FastActionListIterator iterator = actions.iterator();
+                iterator.next();
+                iterator.setCurrent(item.next);
+                if (replaceExecutionResult(actions, iterator, item, result, true)) {
+                    visited.clear();
+                    pending.clear();
+                    pending.add(actions.first());
+                    pools = getKnownConstantPools(actions);
+                    loopHeaders = getLoopHeaders(actions);
+                    continue;
+                }
+            }
+            if (stoppedAt != item) {
+                // Do not simulate every suffix of a long literal prefix again.
+                if (stoppedAt != null) {
+                    pending.add(stoppedAt);
+                }
+                continue;
+            }
+            Action action = item.action;
+            if (action.isExit() || action instanceof GraphSourceItemContainer || action instanceof ActionStore) {
+                continue;
+            }
+            if (action instanceof ActionJump || action instanceof ActionIf) {
+                if (item.getJumpTarget() != null) {
+                    pending.add(item.getJumpTarget());
+                }
+                // A real condition is unknown here: visit both successors
+                // without assuming its result or carrying its operand stack.
+                if (action instanceof ActionIf) {
+                    pending.add(item.next);
+                }
+            } else if (!action.isBranch() && !action.isJump()) {
+                pending.add(item.next);
+            }
         }
     }
 
@@ -373,7 +392,9 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         actions.removeUnreachableActions();
         actions.removeZeroJumps();
 
-        ActionConstantPool cPool = getConstantPool(actions);
+        Map<ActionItem, ActionConstantPool> pools = getKnownConstantPools(actions);
+        Set<ActionItem> loopHeaders = getLoopHeaders(actions);
+        Set<ActionItem> unproductivePushes = getUnproductivePushStarts(actions, pools);
         LocalDataArea localData = new LocalDataArea(new Stage(null), true);
         localData.stack = new FixItemCounterStack();
         ExecutionResult result = new ExecutionResult();
@@ -385,6 +406,10 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             }
 
             ActionItem actionItem = iterator.next();
+            if (!first && unproductivePushes.contains(actionItem)) {
+                // This empty-stack attempt cannot produce a replacement.
+                continue;
+            }
             result.clear();
             localData.clear();
 
@@ -405,10 +430,14 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
              */
             localData.checkStackSize = !first; //this enables popping undefineds
 
-            executeActions(actionItem, localData, cPool, result, fakeFunctions, useVariables, first);
+            executeActions(actionItem, localData, pools.get(actionItem), result, fakeFunctions, useVariables, first, loopHeaders);
 
             if (result.item != null && result.resultValue == null) {
-                ret |= replaceExecutionResult(actions, iterator, actionItem, result);
+                boolean changed = replaceExecutionResult(actions, iterator, actionItem, result, true);
+                ret |= changed;
+                if (changed && !unproductivePushes.isEmpty()) {
+                    unproductivePushes = getUnproductivePushStarts(actions, pools);
+                }
             }
 
             first = false;
@@ -418,7 +447,112 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         return ret;
     }
 
-    private boolean replaceExecutionResult(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result) throws InterruptedException {
+    /** Literal starts that cannot produce a result before interpretation stops. */
+    private Set<ActionItem> getUnproductivePushStarts(FastActionList actions, Map<ActionItem, ActionConstantPool> pools) {
+        Set<ActionItem> result = Collections.newSetFromMap(new IdentityHashMap<>());
+        long requiredValues = 0;
+        boolean stopsAtConstructor = false;
+        int remaining = actions.size();
+        for (ActionItem item = actions.last(); remaining > 0; remaining--, item = item.prev) {
+            if (item.action instanceof ActionPush && ((ActionPush) item.action).values.size() == 1) {
+                if (stopsAtConstructor || requiredValues > 1) {
+                    result.add(item);
+                }
+                requiredValues = Math.max(0, requiredValues - 1);
+                continue;
+            }
+            if (remaining > 1 && (item.action instanceof ActionInitArray || item.action instanceof ActionInitObject)
+                    && item.prev.action instanceof ActionPush) {
+                ActionPush countPush = (ActionPush) item.prev.action;
+                Object value = countPush.values.size() == 1 ? countPush.values.get(0) : null;
+                if (value instanceof Number) {
+                    double count = ((Number) value).doubleValue();
+                    int slotsPerItem = item.action instanceof ActionInitObject ? 2 : 1;
+                    if (count >= 0 && count <= Integer.MAX_VALUE / slotsPerItem && count == Math.floor(count)) {
+                        // Walk backwards through nested initializers without
+                        // constructing their values. Each consumes its inputs
+                        // and supplies one value to the remaining literal run.
+                        requiredValues = (long) count * slotsPerItem + Math.max(0, requiredValues - 1);
+                        item = item.prev;
+                        remaining--;
+                        if (stopsAtConstructor || requiredValues > 0) {
+                            result.add(item);
+                        }
+                        continue;
+                    }
+                }
+            }
+            // Do not carry stack requirements across branches or operations
+            // which could capture a useful result before a later underflow.
+            requiredValues = 0;
+            stopsAtConstructor = item.action instanceof ActionNewObject;
+        }
+        addUnproductiveAssignmentStarts(actions, pools, result);
+        return result;
+    }
+
+    /** A terminal run of distinct literal assignments is already minimal. */
+    private void addUnproductiveAssignmentStarts(FastActionList actions, Map<ActionItem, ActionConstantPool> pools,
+            Set<ActionItem> result) {
+        Set<String> names = new HashSet<>();
+        boolean literalSuffix = false;
+        int remaining = actions.size();
+        for (ActionItem item = actions.last(); remaining > 0; remaining--, item = item.prev) {
+            if (item.action instanceof ActionEnd) {
+                literalSuffix = true;
+                names.clear();
+                continue;
+            }
+            if (literalSuffix && remaining > 2 && item.action instanceof ActionSetVariable
+                    && item.prev.action instanceof ActionPush && item.prev.prev.action instanceof ActionPush) {
+                Object value = getSinglePushValue(item.prev, pools);
+                Object name = getSinglePushValue(item.prev.prev, pools);
+                if (name instanceof String && isLiteralPushValue(value) && names.add((String) name)) {
+                    // Re-emitting these assignments needs at least the same
+                    // three instructions each. Do not simulate every suffix
+                    // and copy its growing variable map at every assignment.
+                    item = item.prev.prev;
+                    remaining -= 2;
+                    result.add(item);
+                    continue;
+                }
+            }
+            // A read, branch, computation or repeated name may allow folding.
+            literalSuffix = false;
+            names.clear();
+        }
+    }
+
+    private Object getSinglePushValue(ActionItem item, Map<ActionItem, ActionConstantPool> pools) {
+        ActionPush push = (ActionPush) item.action;
+        if (push.values.size() != 1) {
+            return null;
+        }
+        Object value = push.values.get(0);
+        if (value instanceof ConstantIndex) {
+            ActionConstantPool pool = pools.get(item);
+            int index = ((ConstantIndex) value).index;
+            if (pool != null && index >= 0 && index < pool.constantPool.size()) {
+                return pool.constantPool.get(index);
+            }
+        }
+        return value;
+    }
+
+    private boolean replaceExecutionResult(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result, boolean allActionsReachable) throws InterruptedException {
+        if (result.trailingResult != null
+                && replaceExecutionResultCandidate(actions, iterator, actionItem, result.trailingResult, allActionsReachable, result.loopEntries)) {
+            return true;
+        }
+        if (replaceExecutionResultCandidate(actions, iterator, actionItem, result, allActionsReachable, result.loopEntries)) {
+            return true;
+        }
+        return result.stackOnlyResult != null
+                && replaceExecutionResultCandidate(actions, iterator, actionItem, result.stackOnlyResult, allActionsReachable, result.loopEntries);
+    }
+
+    private boolean replaceExecutionResultCandidate(FastActionList actions, FastActionListIterator iterator, ActionItem actionItem, ExecutionResult result, boolean allActionsReachable, List<ExecutionResult> loopEntries) throws InterruptedException {
+        result = preserveLoopEntry(actions, actionItem, result, loopEntries);
         // Count each literal as at least one instruction before constructing the replacement.
         int minReplacementCount = 1 + result.stack.size() + 3 * result.variables.size();
         if (result.constantPool != null) {
@@ -453,7 +587,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             return false;
         }
         if (newInstructionCount >= result.minSkippedInstructions
-                && newInstructionCount >= actions.getUnreachableActionCount(actionItem, result.item)) {
+                && newInstructionCount >= actions.getUnreachableActionCount(actionItem, result.item, allActionsReachable)) {
             return false;
         }
 
@@ -475,6 +609,88 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         actions.removeZeroJumps();
         iterator.setCurrent(prevItem.next.next);
         return true;
+    }
+
+    /** Include forward entries into a loop, not just the targets of its backward edges. */
+    private Set<ActionItem> getLoopHeaders(FastActionList actions) {
+        Map<ActionItem, Integer> positions = new IdentityHashMap<>();
+        int position = 0;
+        for (ActionItem item : actions) {
+            positions.put(item, position++);
+        }
+        // Mark the union of backward-edge spans in linear time. Reachability
+        // from the proposed shortcut below verifies whether an entry survives.
+        int[] spans = new int[positions.size() + 1];
+        position = 0;
+        for (ActionItem item : actions) {
+            Integer target = positions.get(item.getJumpTarget());
+            if (target != null && target <= position) {
+                spans[target]++;
+                spans[position + 1]--;
+            }
+            position++;
+        }
+        Set<ActionItem> headers = Collections.newSetFromMap(new IdentityHashMap<>());
+        int activeSpans = 0;
+        position = 0;
+        for (ActionItem item : actions) {
+            activeSpans += spans[position++];
+            if (activeSpans > 0 && item.isJumpTarget()) {
+                headers.add(item);
+            }
+        }
+        return headers;
+    }
+
+    /** Do not specialize a first iteration when the replacement still enters its cycle. */
+    private ExecutionResult preserveLoopEntry(FastActionList actions, ActionItem start, ExecutionResult result,
+            List<ExecutionResult> loopEntries) throws InterruptedException {
+        Set<ActionItem> headers = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (ExecutionResult entry : loopEntries) {
+            // Replacing the header itself redirects every incoming edge, so
+            // its simplified prefix runs on every iteration, not just the first.
+            if (entry.item != start && entry.instructionsProcessed < result.instructionsProcessed) {
+                headers.add(entry.item);
+            }
+        }
+        if (headers.isEmpty()) {
+            return result;
+        }
+        Set<ActionItem> reachable = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<ActionItem> pending = new ArrayDeque<>();
+        pending.add(result.item);
+        while (!pending.isEmpty()) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            ActionItem item = pending.removeLast();
+            if (!reachable.add(item)) {
+                continue;
+            }
+            if (item == start) {
+                // This outgoing edge will be replaced by the shortcut.
+                continue;
+            }
+            if (item.getJumpTarget() != null) {
+                pending.add(item.getJumpTarget());
+            }
+            if (!item.action.isExit() && !(item.action instanceof ActionJump) && item != actions.last()) {
+                pending.add(item.next);
+            }
+            if (item.action instanceof GraphSourceItemContainer) {
+                for (ActionItem last : item.getContainerLastActions()) {
+                    if (last != null && last != actions.last()) {
+                        pending.add(last.next);
+                    }
+                }
+            }
+        }
+        for (ExecutionResult entry : loopEntries) {
+            if (headers.contains(entry.item) && reachable.contains(entry.item)) {
+                return entry;
+            }
+        }
+        return result;
     }
 
     private static boolean isLiteralPushValue(Object value) {
@@ -585,6 +801,66 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         return ret;
     }
 
+    private Map<ActionItem, ActionConstantPool> getKnownConstantPools(FastActionList actions) {
+        Map<ActionItem, ActionConstantPool> result = new IdentityHashMap<>();
+        ActionConstantPool fallback = getConstantPool(actions);
+        // Their implicit skip edges are not recorded as jump targets.
+        // Retain the previous conservative behavior for such scripts.
+        for (ActionItem item : actions) {
+            if (item.action instanceof ActionStore || item.action instanceof SkipNextAction) {
+                for (ActionItem other : actions) {
+                    result.put(other, fallback);
+                }
+                return result;
+            }
+        }
+        if (actions.isEmpty()) {
+            return result;
+        }
+        Deque<ActionItem> pending = new ArrayDeque<>();
+        mergeConstantPool(result, pending, actions.first(), fallback);
+        while (!pending.isEmpty()) {
+            ActionItem item = pending.removeFirst();
+            ActionConstantPool pool = result.get(item);
+            Action action = item.action;
+            if (action instanceof ActionConstantPool) {
+                pool = (ActionConstantPool) action;
+            } else if (action instanceof GraphSourceItemContainer) {
+                // A function body has its own execution range. With/try can
+                // also leave through handlers, so do not infer pools across
+                // container boundaries from their physical instruction order.
+                pool = fallback;
+                for (ActionItem last : item.getContainerLastActions()) {
+                    if (last != actions.last()) {
+                        mergeConstantPool(result, pending, last.next, fallback);
+                    }
+                }
+            }
+            if (action instanceof ActionJump || action instanceof ActionIf) {
+                if (item.getJumpTarget() != null) {
+                    mergeConstantPool(result, pending, item.getJumpTarget(), pool);
+                }
+            }
+            if (!action.isExit() && !(action instanceof ActionJump) && item != actions.last()) {
+                mergeConstantPool(result, pending, item.next, item.isContainerLastAction() ? fallback : pool);
+            }
+        }
+        return result;
+    }
+
+    private void mergeConstantPool(Map<ActionItem, ActionConstantPool> pools, Deque<ActionItem> pending,
+            ActionItem item, ActionConstantPool pool) {
+        if (!pools.containsKey(item)) {
+            pools.put(item, pool);
+            pending.addLast(item);
+        } else if (pools.get(item) != null && pools.get(item) != pool) {
+            // Different incoming pools make the state unknown. Do not fold an
+            // indexed constant until every incoming path agrees on its pool.
+            pools.put(item, null);
+            pending.addLast(item);
+        }
+    }
+
     private ActionConstantPool getConstantPool(FastActionList actions) {
         ActionConstantPool cPool = null;
         for (ActionItem actionItem : actions) {
@@ -613,6 +889,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         LocalDataArea localData = new LocalDataArea(new Stage(null));
         localData.stack = new FixItemCounterStack();
         ExecutionResult result = new ExecutionResult();
+        Set<ActionItem> loopHeaders = getLoopHeaders(actions);
         for (ActionItem actionItem : actions) {
             Action action = actionItem.action;
             if (action instanceof ActionDefineFunction) {
@@ -626,7 +903,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                     result.clear();
                     if (markContainerActions(actionItem, actions)) {
                         localData.clear();
-                        executeActions(actionItem.next, localData, null, result, null, true, false);
+                        executeActions(actionItem.next, localData, null, result, null, true, false, loopHeaders);
                         if (isLiteralPushValue(result.resultValue)) {
                             results.put(def.functionName, result.resultValue);
                             actions.removeIncludedActions();
@@ -685,11 +962,13 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
      * @param fakeFunctions Fake functions
      * @param useVariables Use variables
      * @param startsAtScriptEntry Whether execution starts at the script entry
+     * @param loopHeaders Possible loop entries
+     * @return First action not executed, or the final action when execution ends
      * @throws InterruptedException On interrupt
      */
-    private void executeActions(ActionItem item, LocalDataArea localData, ActionConstantPool constantPool, ExecutionResult result, Map<String, Object> fakeFunctions, boolean useVariables, boolean startsAtScriptEntry) throws InterruptedException {
+    private ActionItem executeActions(ActionItem item, LocalDataArea localData, ActionConstantPool constantPool, ExecutionResult result, Map<String, Object> fakeFunctions, boolean useVariables, boolean startsAtScriptEntry, Set<ActionItem> loopHeaders) throws InterruptedException {
         if (item.action.isExit()) {
-            return;
+            return item;
         }
 
         // Push metadata may still refer to a discarded obfuscation pool.
@@ -705,6 +984,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
         boolean jumpedHere = true;
         boolean jumpFound = false;
         boolean pushDuplicateBefore = false;
+        Set<ActionItem> enteredLoops = new HashSet<>();
         while (true) {
             if (item.isExcluded()) {
                 break;
@@ -712,6 +992,14 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             
             if (instructionsProcessed > executionLimit) {
                 break;
+            }
+
+            if (loopHeaders.contains(item) && stack.allItemsFixed() && enteredLoops.add(item)) {
+                ExecutionResult entry = new ExecutionResult();
+                entry.defines.addAll(result.defines);
+                captureExecutionResult(item, localData, entry, instructionsProcessed, skippedInstructions,
+                        skippedInstructionsUnknown ? Integer.MAX_VALUE : skippedInstructions, lastConstantPool);
+                result.loopEntries.add(entry);
             }
 
             Action action = item.action;
@@ -722,7 +1010,7 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                             || (value instanceof ConstantIndex && (localData.constantPool == null
                             || ((ConstantIndex) value).index >= localData.constantPool.size()))) {
                         // An unresolved index is not a literal "constantN" string.
-                        return;
+                        return item;
                     }
                 }
             }
@@ -792,6 +1080,22 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                     || action instanceof ActionInitObject
                     || action instanceof ActionEnd
                     )) {
+                if (startsAtScriptEntry && jumpFound && !(action instanceof ActionPop) && instructionsProcessed > 0) {
+                    // At the script entry the entire stack is known. Keep
+                    // literal call arguments too, so opaque branches before
+                    // a real operation can be removed in this first pass.
+                    // A Pop can instead separate repeated condition operands.
+                    // Keep the earlier prefix as a fallback: emitting arguments
+                    // can require duplicating an object shared with a variable.
+                    ExecutionResult trailing = result;
+                    if (result.item != null) {
+                        trailing = new ExecutionResult();
+                        trailing.defines.addAll(result.defines);
+                        result.trailingResult = trailing;
+                    }
+                    captureExecutionResult(item, localData, trailing, instructionsProcessed, skippedInstructions,
+                            skippedInstructionsUnknown ? Integer.MAX_VALUE : skippedInstructions, lastConstantPool);
+                }
                 break;
             }
 
@@ -888,18 +1192,8 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             }
 
             if (isEnd || (stack.allItemsFixed() && (action instanceof ActionPop || action instanceof ActionIf || (jumpFound && action instanceof ActionJump) || action instanceof ActionSetVariable))) {
-                result.item = item;
-                result.instructionsProcessed = instructionsProcessed;
-                result.minSkippedInstructions = skippedInstructions;
-                result.maxSkippedInstructions = skippedInstructionsUnknown ? Integer.MAX_VALUE : skippedInstructions;
-                result.constantPool = lastConstantPool;
-                result.variables.clear();
-                for (String variableName : localData.localVariables.keySet()) {
-                    Object value = localData.localVariables.get(variableName);
-                    result.variables.put(variableName, value);
-                }
-                result.stack.clear();
-                result.stack.addAll(stack);
+                captureExecutionResult(item, localData, result, instructionsProcessed, skippedInstructions,
+                        skippedInstructionsUnknown ? Integer.MAX_VALUE : skippedInstructions, lastConstantPool);
 
                 if (isEnd) {
                     break;
@@ -920,6 +1214,31 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
                 jumpFound = true;
             }
         }
+        return item;
+    }
+
+    private void captureExecutionResult(ActionItem item, LocalDataArea localData, ExecutionResult result,
+            int instructionsProcessed, int minSkippedInstructions, int maxSkippedInstructions, ActionConstantPool constantPool) {
+        if (result.item != null && result.variables.isEmpty() && !localData.localVariables.isEmpty()) {
+            // Keep the last stack-only prefix if emitting the later assignments
+            // would make the replacement larger than the original code.
+            result.stackOnlyResult = new ExecutionResult();
+            result.stackOnlyResult.item = result.item;
+            result.stackOnlyResult.instructionsProcessed = result.instructionsProcessed;
+            result.stackOnlyResult.minSkippedInstructions = result.minSkippedInstructions;
+            result.stackOnlyResult.maxSkippedInstructions = result.maxSkippedInstructions;
+            result.stackOnlyResult.constantPool = result.constantPool;
+            result.stackOnlyResult.stack.addAll(result.stack);
+        }
+        result.item = item;
+        result.instructionsProcessed = instructionsProcessed;
+        result.minSkippedInstructions = minSkippedInstructions;
+        result.maxSkippedInstructions = maxSkippedInstructions;
+        result.constantPool = constantPool;
+        result.variables.clear();
+        result.variables.putAll(localData.localVariables);
+        result.stack.clear();
+        result.stack.addAll(localData.stack);
     }
 
     @Override
@@ -952,6 +1271,12 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
 
         public Set<String> defines = new HashSet<>();
 
+        public ExecutionResult stackOnlyResult;
+
+        public ExecutionResult trailingResult;
+
+        public List<ExecutionResult> loopEntries = new ArrayList<>();
+
         public void clear() {
             item = null;
             instructionsProcessed = 0;
@@ -962,6 +1287,9 @@ public class ActionDeobfuscator extends SWFDecompilerAdapter {
             constantPool = null;
             variables.clear();
             defines.clear();
+            stackOnlyResult = null;
+            trailingResult = null;
+            loopEntries.clear();
         }
     }
 }

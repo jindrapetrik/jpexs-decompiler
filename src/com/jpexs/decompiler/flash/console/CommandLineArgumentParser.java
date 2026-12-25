@@ -691,6 +691,7 @@ public class CommandLineArgumentParser {
             parseHeader(args);
             System.exit(0);
         } else if (command.equals("translator")) {
+            Main.requireGuiLibraries();
             Translator.main(new String[]{});
         } else if (command.equals("swf2exe")) {
             parseSwf2Exe(args, charset, swfProfile);

@@ -147,6 +147,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.regex.Pattern;
 import javax.swing.Icon;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
@@ -160,6 +161,10 @@ import javax.swing.tree.TreePath;
  * @author JPEXS
  */
 public abstract class AbstractTagTree extends JTree {
+
+    private static final String PATH_PREFIX = "path:";
+
+    private static final String PATH_SEPARATOR = "{#p#}";
 
     public TagTreeContextMenu contextPopupMenu;
 
@@ -736,9 +741,7 @@ public abstract class AbstractTagTree extends JTree {
 
     public void setExpandPathString(String pathStr) {
         if (pathStr != null && pathStr.length() > 0) {
-            String[] path = pathStr.split("\\|");
-
-            TreePath tp = View.getTreePathByPathStrings(this, Arrays.asList(path));
+            TreePath tp = getTreePathFromString(pathStr);
             if (tp != null) {
                 // the current view is the Resources view, otherwise tp is null
                 /*if (mainPanel.getCurrentView() == MainPanel.VIEW_RESOURCES) {
@@ -756,7 +759,9 @@ public abstract class AbstractTagTree extends JTree {
         if (pathStr == null || pathStr.length() == 0) {
             return null;
         }
-        String[] path = pathStr.split("\\|");
+        String[] path = pathStr.startsWith(PATH_PREFIX)
+                ? pathStr.substring(PATH_PREFIX.length()).split(Pattern.quote(PATH_SEPARATOR))
+                : pathStr.split("\\|");
         return View.getTreePathByPathStrings(this, Arrays.asList(path));
     }
 
@@ -992,10 +997,11 @@ public abstract class AbstractTagTree extends JTree {
         StringBuilder sb = new StringBuilder();
         AbstractTagTreeModel model = getFullModel();
         if (path != null) {
+            sb.append(PATH_PREFIX);
             boolean first = true;
             for (Object p : path.getPath()) {
                 if (!first) {
-                    sb.append("|");
+                    sb.append(PATH_SEPARATOR);
                 }
 
                 first = false;

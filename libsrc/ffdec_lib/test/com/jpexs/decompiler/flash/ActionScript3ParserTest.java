@@ -112,6 +112,23 @@ public class ActionScript3ParserTest {
         parse("package { public class Test { " + fields + " } }");
     }
 
+    @DataProvider(name = "nanAndInfinity")
+    public Object[][] nanAndInfinity() {
+        return new Object[][]{
+            {"Number.NaN"},
+            {"a.NaN()"},
+            {"this.Infinity"},
+            {"{NaN:1, Infinity:2}"},
+            {"Infinity.toString()"},
+            {"(a-Infinity)"}
+        };
+    }
+
+    @Test(dataProvider = "nanAndInfinity")
+    public void testNaNAndInfinity(String expression) throws Exception {
+        parse("package { public class Test { public function run(a:Object = NaN):* { return " + expression + "; } } }");
+    }
+
     @Test
     public void testFieldsInDifferentClasses() throws Exception {
         parse("package { public class Test { public var value:int; } }"

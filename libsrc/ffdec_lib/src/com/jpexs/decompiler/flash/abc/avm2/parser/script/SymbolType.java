@@ -496,10 +496,6 @@ public enum SymbolType {
      */
     STRING_OP(GraphTargetItem.PRECEDENCE_PRIMARY, false),
     /**
-     * Other: Infinity
-     */
-    INFINITY(GraphTargetItem.PRECEDENCE_PRIMARY, false),
-    /**
      * Other: undefined
      */
     UNDEFINED(GraphTargetItem.PRECEDENCE_PRIMARY, false),

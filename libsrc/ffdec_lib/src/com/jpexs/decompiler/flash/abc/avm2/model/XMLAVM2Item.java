@@ -39,6 +39,8 @@ import java.util.regex.Pattern;
  */
 public class XMLAVM2Item extends AVM2Item {
 
+    private static final Pattern OPENING_TAG_NAME = Pattern.compile("[:A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD][\\-\\.0-9:A-Z_a-z\\u00B7\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0300-\\u036F\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u203F-\\u2040\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD]*");
+
     /**
      * Parts of XML.
      */
@@ -63,9 +65,8 @@ public class XMLAVM2Item extends AVM2Item {
 
     private String handleSingleXml(String s, Reference<Boolean> inAttributeRef, Reference<Boolean> inOpeningTagRef) {
 
-        String identRegexp = "[:A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD][\\-\\.0-9:A-Z_a-z\\u00B7\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0300-\\u036F\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u203F-\\u2040\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD]*";
-
         StringBuilder writer = new StringBuilder();
+        Matcher tagName = OPENING_TAG_NAME.matcher(s);
 
         for (int j = 0; j < s.length(); j++) {
             char c = s.charAt(j);
@@ -77,13 +78,11 @@ public class XMLAVM2Item extends AVM2Item {
                     writer.append(c);
                     break;
                 case '<':
-                    Pattern p = Pattern.compile("^(" + identRegexp + ").*", Pattern.MULTILINE | Pattern.DOTALL);
-                    String sub = s.substring(j + 1);
-                    Matcher m = p.matcher(sub);
+                    tagName.region(j + 1, s.length());
                     writer.append(c);
-                    if (m.matches()) {
+                    if (tagName.lookingAt()) {
                         inOpeningTagRef.setVal(true);
-                        String tag = m.group(1);
+                        String tag = tagName.group();
                         writer.append(tag);
                         j += tag.length();
                     }

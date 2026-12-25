@@ -143,7 +143,8 @@ public class TraitSlotConst extends Trait implements TraitWithSlot {
             typeStr = "";
         }
         writer.hilightSpecial(slotconst + " ", HighlightSpecialType.TRAIT_TYPE);
-        writer.hilightSpecial(getName(abc).getName(usedDeobfuscations, abc, abc.constants, new ArrayList<>(), false, true), HighlightSpecialType.TRAIT_NAME);
+        writer.hilightSpecial(getName(abc).getName(usedDeobfuscations, abc, abc.constants, new ArrayList<>(), false,
+                writer.getNamespaceAlias(getName(abc)) == null), HighlightSpecialType.TRAIT_NAME);
         writer.hilightSpecial(typeStr, HighlightSpecialType.TRAIT_TYPE_NAME);
         return writer;
     }
@@ -210,7 +211,17 @@ public class TraitSlotConst extends Trait implements TraitWithSlot {
 
         if (value_kind != 0) {
             ValueKind val = new ValueKind(value_index, value_kind);
-            writer.hilightSpecial(val.toString(abc), HighlightSpecialType.TRAIT_VALUE);
+            String value = val.toString(abc);
+            if (val.isNamespace() && writer.getNamespaceAliases() != null) {
+                String uri = writer.getNamespaceAliases().getUri(value_index);
+                if (uri != null) {
+                    // namespace definitions take a URI, while Namespace-typed
+                    // constants take the namespace value itself.
+                    value = type_index == 0 ? "\"" + Helper.escapeActionScriptString(uri) + "\""
+                            : writer.getNamespaceAlias(value_index).getLast();
+                }
+            }
+            writer.hilightSpecial(value, HighlightSpecialType.TRAIT_VALUE);
         }
     }
 
