@@ -228,7 +228,7 @@ OctIntegerLiteral = 0+ [1-3]? {OctDigit}+
 OctDigit          = [0-7]
 
 /* floating point literals */
-DoubleLiteral = (({FLit1}|{FLit2}|{FLit3}) {Exponent}? [md]?) | -?Infinity | NaN
+DoubleLiteral = ({FLit1}|{FLit2}|{FLit3}) {Exponent}? [md]?
 
 FloatLiteral = ({FLit1}|{FLit2}|{FLit3}) {Exponent}? f?
 
@@ -304,7 +304,6 @@ RegExp = \/([^\r\n/\\]|\\.)+\/[a-z]*
   "this"                         { return new ParsedSymbol(yychar(), SymbolGroup.KEYWORD, SymbolType.THIS, yytext()); }
   "true"                         { return new ParsedSymbol(yychar(), SymbolGroup.KEYWORD, SymbolType.TRUE, yytext()); }
   "undefined"                    { return new ParsedSymbol(yychar(), SymbolGroup.GLOBALCONST, SymbolType.UNDEFINED, yytext()); }
-  "Infinity"                     { return new ParsedSymbol(yychar(), SymbolGroup.GLOBALCONST, SymbolType.INFINITY, yytext()); }
   /* "NaN"                          { return new ParsedSymbol(yychar(), SymbolGroup.GLOBALCONST, SymbolType.NAN, yytext()); } */
   "final"                        { return new ParsedSymbol(yychar(), SymbolGroup.IDENTIFIER, SymbolType.FINAL, yytext()); }
   "native"                       { return new ParsedSymbol(yychar(), SymbolGroup.IDENTIFIER, SymbolType.NATIVE, yytext()); }

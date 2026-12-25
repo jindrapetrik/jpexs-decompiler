@@ -2043,9 +2043,6 @@ public class ActionScript3SimpleParser implements SimpleParser {
             /*case NAN:
                 ret = true;
                 break;*/
-            case INFINITY:
-                ret = true;
-                break;
             case INTEGER:
                 ret = true;
                 break;
