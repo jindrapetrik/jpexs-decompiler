@@ -7,7 +7,8 @@
 
 
 $changelog_replacements = [
-    "feat: ai studio" => "feat: ai studio - experimental (PR303)"
+    "feat: ai studio" => "feat: ai studio - experimental (PR303)",
+    "build: package command-line tools as a separate release zip (PR339)" => "feat: package command-line tools as a separate release zip (PR339)"
 ];
 
 function print_usage()
