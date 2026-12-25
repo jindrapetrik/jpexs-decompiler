@@ -226,6 +226,60 @@
     </target>
     
     
+    <target name="archive-cli" depends="-loadversion,git-tag,-suffix"
+            description="Package the command-line tools from an existing dist directory">
+        <mkdir dir="${releases.dir}"/>
+        <property name="cli.zip.file" value="${releases.dir}/${prefix.filename}_cli_${version}${version.suffix}.zip"/>
+        <!-- Take the runtime JARs from dist so release builds retain their signatures.
+             The CLI entry point uses Main and the command parser from ffdec.jar. -->
+        <zip destfile="${cli.zip.file}">
+            <zipfileset dir="${dist.dir}" includes="ffdec-cli.jar,${jar.filename}.jar,license.txt,flashlib/**"/>
+            <zipfileset dir="${dist.lib.dir}" prefix="${dist.lib.dirname}">
+                <or>
+                    <present targetdir="libsrc/ffdec_lib/lib"/>
+                    <present targetdir="libsrc/ffdec_cli/lib"/>
+                    <filename name="${core.lib.name}"/>
+                    <filename name="ffdec_lib.license.txt"/>
+                    <filename name="minimal-json*"/>
+                </or>
+            </zipfileset>
+            <zipfileset dir="libsrc/ffdec_lib/lib" prefix="${dist.lib.dirname}" includes="*.license"/>
+        </zip>
+    </target>
+
+    <target name="test-cli-archive" depends="archive-cli"
+            description="Run headless XML and ActionScript round trips using the unpacked CLI">
+        <property name="cli.test.dir" location="build/cli-test"/>
+        <delete dir="build/cli-test"/>
+        <unzip src="${cli.zip.file}" dest="${cli.test.dir}"/>
+        <copy file="libsrc/ffdec_lib/testdata/as2_definefunc_regs/as2_definefunc_regs.swf"
+              tofile="${cli.test.dir}/input.swf"/>
+        <macrodef name="run-cli-test">
+            <attribute name="args"/>
+            <sequential>
+                <java jar="${cli.test.dir}/ffdec-cli.jar" dir="${cli.test.dir}" fork="true" failonerror="true">
+                    <jvmarg value="-Djava.awt.headless=true"/>
+                    <arg line="@{args}"/>
+                </java>
+            </sequential>
+        </macrodef>
+        <run-cli-test args="-swf2xml input.swf movie.xml"/>
+        <run-cli-test args="-xml2swf movie.xml movie.swf"/>
+        <run-cli-test args="-export script export movie.swf"/>
+        <replace file="${cli.test.dir}/export/scripts/__Packages/MyClass.as"
+                 token="bagr" value="cli-test-marker" failOnNoReplacements="true"/>
+        <run-cli-test args="-onerror abort -importScript movie.swf output.swf export/scripts"/>
+        <run-cli-test args="-export script verify output.swf"/>
+        <loadfile property="cli.test.script" srcFile="${cli.test.dir}/verify/scripts/__Packages/MyClass.as"/>
+        <fail message="The imported ActionScript change is missing from the output SWF">
+            <condition>
+                <not>
+                    <contains string="${cli.test.script}" substring="cli-test-marker"/>
+                </not>
+            </condition>
+        </fail>
+    </target>
+
     <target name="deb" depends="deb-dist,deb-no-dist">
         
     </target>
@@ -428,7 +482,7 @@
         <!-- depends="-exe-splashscreen,-exe-versioninfo">-->       
     </target>
     
-    <target name="release" depends="library,exe,archive,deb,osx-app-archive,osx-app-installer">
+    <target name="release" depends="library,exe,archive,archive-cli,deb,osx-app-archive,osx-app-installer">
 
     </target>
     
@@ -436,7 +490,7 @@
         <property name="no_dist" value="1"/>  
     </target>
     
-    <target name="release-no-dist" depends="-set-no-dist,-timestamp,-suffix,library,exe,archive,deb,osx-app-archive,osx-app-installer">
+    <target name="release-no-dist" depends="-set-no-dist,-timestamp,-suffix,library,exe,archive,archive-cli,deb,osx-app-archive,osx-app-installer">
 
     </target>
          

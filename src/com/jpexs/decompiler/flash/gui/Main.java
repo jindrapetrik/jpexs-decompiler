@@ -3137,7 +3137,19 @@ public class Main {
         return null;
     }
 
+    /**
+     * The CLI archive shares this entry point but omits the desktop libraries.
+     * Check for the editor without loading it on headless systems.
+     */
+    public static void requireGuiLibraries() {
+        if (Main.class.getResource("/jsyntaxpane/DefaultSyntaxKit.class") == null) {
+            System.err.println("Error: This command requires the full FFDec distribution with GUI support.");
+            System.exit(1);
+        }
+    }
+
     private static void initGui() {
+        requireGuiLibraries();
         System.setProperty("sun.java2d.d3d", "false");
         System.setProperty("sun.java2d.noddraw", "true");
 

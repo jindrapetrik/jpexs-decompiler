@@ -269,7 +269,7 @@ jobs:
       
       - name: Build and Test (Private)
         if: needs.compute-version.outputs.doRelease == 'false'
-        run: ant build test
+        run: ant build test test-cli-archive
       
       #- name: Set Java 21
       #  if: needs.compute-version.outputs.doRelease == 'true'
@@ -1078,7 +1078,7 @@ jobs:
         path: resources/com.jpexs.decompiler.flash.metainfo.xml 
       
     - name: Create packages
-      run: ant new-version-set release-no-dist
+      run: ant new-version-set release-no-dist test-cli-archive
 
     - name: Upload packages
       uses: actions/upload-artifact@v7
@@ -1189,6 +1189,7 @@ jobs:
           files: |
             releases/ffdec_${{ needs.compute-version.outputs.verShort }}.msi
             releases/ffdec_${{ needs.compute-version.outputs.verShort }}.zip
+            releases/ffdec_cli_${{ needs.compute-version.outputs.verShort }}.zip
             releases/ffdec_${{ needs.compute-version.outputs.verShort }}.deb
             releases/ffdec_${{ needs.compute-version.outputs.verShort }}.AppImage
             releases/ffdec_${{ needs.compute-version.outputs.verShort }}.pkg

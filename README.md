@@ -15,6 +15,17 @@ In the past (before 2018), we were using *free-decompiler.com* domain as homepag
 For downloading the app, see [latest release](https://github.com/jindrapetrik/jpexs-decompiler/releases/latest).
 Older versions and nightly builds are available at the [releases section](https://github.com/jindrapetrik/jpexs-decompiler/releases)
 
+### Command-line package
+For scripts and CI, download `ffdec_cli_<version>.zip` from the release assets.
+Extract the entire archive and run the following command with Java 8 or later:
+
+```sh
+java -jar ffdec-cli.jar -help
+```
+
+Keep `ffdec.jar`, `lib/` and `flashlib/` next to `ffdec-cli.jar`. The two JARs share the command parser.
+The package omits the desktop launchers and editor dependencies. Use the full distribution for commands that open a window.
+
 ### How to install
 See [installation section of the wiki](https://github.com/jindrapetrik/jpexs-decompiler/wiki/Installation)
 
@@ -56,6 +67,12 @@ To only build, execute build task:
 ```
 ant build
 ```
+
+To build the command-line ZIP in `releases/` and test it in a separate directory, run:
+```
+ant build test-cli-archive
+```
+Use `ant archive-cli` to package an existing `dist/` directory.
 
 ### Building libraries
 

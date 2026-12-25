@@ -4,7 +4,7 @@ Executable:
        Linux: ffdec or ffdec.sh
       Mac OS: ffdec.sh
      Windows: ffdec-cli.exe or ffdec.bat
-        Java: java -jar ffdec.jar
+        Java: java -jar ffdec-cli.jar or java -jar ffdec.jar
 
 Commands:
 -help [<command> | -all]
