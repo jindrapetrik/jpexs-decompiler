@@ -1756,7 +1756,10 @@ public class ActionScript3Parser {
                     s = lex();
                     expected(s, lexer.yyline(), SymbolGroup.IDENTIFIER);
                     needsActivation.setVal(true);
-                    ret = (function(allOpenedNamespaces, new ArrayList<>(), pkg, false, false, needsActivation, importedClasses, thisType, openedNamespaces, s.value.toString(), false, variables, abc));
+                    String nestedFunctionName = s.value.toString();
+                    GraphTargetItem nestedFunction = function(allOpenedNamespaces, new ArrayList<>(), pkg, false, false, needsActivation, importedClasses, thisType, openedNamespaces, nestedFunctionName, false, variables, abc);
+                    ret = new NameAVM2Item(TypeItem.UNBOUNDED, lexer.yyline(), false, nestedFunctionName, "", nestedFunction, true, openedNamespaces, abcIndex, false);
+                    variables.add((NameAVM2Item) ret);
                     break;
                 case VAR:
                 case CONST:
@@ -2053,8 +2056,6 @@ public class ActionScript3Parser {
                         NameAVM2Item e = new NameAVM2Item(etype, lexer.yyline(), false, enamestr, "", new ExceptionAVM2Item(null)/*?*/, true/*?*/, openedNamespaces, abcIndex, false);
                         //variables.add(e);
                         catchExceptions.add(e);
-                        e.setSlotNumber(1);
-                        e.setSlotScope(Integer.MAX_VALUE); //will be changed later
                         expectedType(SymbolType.PARENT_CLOSE);
                         List<AssignableAVM2Item> catchVars = new ArrayList<>();
                         expectedType(SymbolType.CURLY_OPEN);
@@ -2067,16 +2068,8 @@ public class ActionScript3Parser {
                             AssignableAVM2Item a = newVariables.get(i);
                             if (a instanceof UnresolvedAVM2Item) {
                                 UnresolvedAVM2Item ui = (UnresolvedAVM2Item) a;
-                                if (ui.getVariableName().equals(DottedChain.parseWithSuffix(e.getVariableName()))) {
-                                    List<AssignableAVM2Item> catchedVarAsList = new ArrayList<>();
-                                    catchedVarAsList.add(e);
-                                    try {
-                                        ui.resolve(null, null, null, new ArrayList<>(), new ArrayList<>(), abcIndex, new ArrayList<>(), catchedVarAsList);
-                                    } catch (CompilationException ex) {
-                                        // ignore
-                                    }
-                                    ui.setSlotNumber(e.getSlotNumber());
-                                    ui.setSlotScope(e.getSlotScope());
+                                if (ui.getVariableName().get(0).equals(DottedChain.parseWithSuffix(e.getVariableName()).get(0))) {
+                                    ui.resolveInScope(e);
                                     newVariables.remove(i);
                                     i--;
                                 }

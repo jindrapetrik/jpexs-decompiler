@@ -56,7 +56,7 @@ package tests
                
                body
                   maxstack 3
-                  localcount 6
+                  localcount 5
                   initscopedepth 5
                   maxscopedepth 12
                   trait slot QName(PackageInternalNs("tests"),"param1")
@@ -140,40 +140,18 @@ package tests
                      callpropvoid Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestFinallyZeroJump"),ProtectedNamespace("tests:TestFinallyZeroJump"),StaticProtectedNs("tests:TestFinallyZeroJump"),PrivateNamespace("TestFinallyZeroJump.as$0")]), 1
                      pushbyte 5
                      pushbyte 4
-                     ifne ofs0086
+                     ifne ofs0076
                      getscopeobject 1
                      getslot 2
-                     coerce_a
-                     setlocal 5
-                     pushbyte 1
-                     jump ofs007e
-            ofs007e:
-                     label
-                     pop
-            ofs0080:
-                     label
-                     getlocal 5
-                     kill 5
                      returnvalue
-            ofs0086:
+            ofs0076:
                      pushstring "hu"
                      getscopeobject 1
                      getslot 2
                      add
-                     coerce_a
-                     setlocal 5
-                     pushbyte 2
-                     jump ofs0096
-            ofs0096:
-                     label
-                     pop
-            ofs0098:
-                     label
-                     getlocal 5
-                     kill 5
                      returnvalue
-                     lookupswitch ofs00ac, [ofs005c, ofs0080, ofs0098]
-            ofs00ac:
+                     lookupswitch ofs0086, [ofs005c]
+            ofs0086:
                      pushundefined
                      returnvalue
                   end ; code
