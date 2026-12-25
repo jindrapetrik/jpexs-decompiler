@@ -245,6 +245,7 @@ autokern
 AUTOZONE
 auxceps
 avals
+avar
 AVIBMPDIB
 avih
 AVIIF
@@ -1316,6 +1317,7 @@ fontid
 FONTIMAGE
 FONTINFO
 fontpanel
+fontvar
 fonty
 fopenable
 foraif
@@ -1393,6 +1395,7 @@ FULLTEXT
 functionitem
 fval
 fvalues
+fvar
 FVE
 FWP
 FWPM
@@ -1469,6 +1472,7 @@ gotoframe
 gotolabel
 gotomainclass
 GOVERNSID
+gpos
 gpt
 gpu
 gradientbevel
@@ -1498,6 +1502,7 @@ GTX
 guidemovex
 guidemovey
 GUITHREADINFO
+gvar
 gvt
 GWL
 GXT
@@ -1511,6 +1516,7 @@ HARDWAREINPUT
 harmanair
 harmanencrypted
 harpo
+hasc
 HASINDEX
 haslayout
 hasnext
@@ -1523,12 +1529,15 @@ hbm
 hbmp
 hbr
 hbrush
+hcla
+hcld
 hcursor
 hdc
 HDCP
 HDEVNOTIFY
 hdr
 hdrl
+hdsc
 He's
 headcrashing
 headerframecount
@@ -1563,6 +1572,7 @@ HKLM
 HLayout
 hle
 hlen
+hlgp
 hmap
 hmember
 hmenu
@@ -1613,6 +1623,7 @@ huffcodetab
 huffcodtable
 huffmann
 huu
+hvar
 HWCHECK
 hwnd
 HWNDFIRST
@@ -2405,6 +2416,7 @@ multitouch
 multiusage
 MUSTUSEINDEX
 Mval
+mvar
 mxmlc
 MXOFF
 myarray
@@ -2461,6 +2473,7 @@ Namesmy
 namespacekind
 namespaceset
 NAMESPACESUFFIX
+NAnd
 Nanko
 Naohide
 napr
@@ -2769,6 +2782,7 @@ opentags
 opfix
 opkg
 oplock
+opsz
 optimizedsize
 OREQ
 oret
@@ -2817,6 +2831,7 @@ PALCHANGES
 PALETTEENTRY
 Panedivider
 Panedocsdivider
+pangram
 PAnsi
 paour
 parallelspeedup
@@ -3434,6 +3449,7 @@ skm
 slashesh
 Slispinner
 slist
+slnt
 slnx
 slocate
 slota
@@ -4036,6 +4052,7 @@ valcmd
 validitems
 valueclass
 VALUENAME
+VARC
 VARCHARACTER
 varentryinitems
 variablename
@@ -4120,6 +4137,7 @@ WAVEFORMATEX
 WAVEFORMATEXTENSIBLE
 wayland
 wcmd
+wdth
 Webfonts
 webhelp
 webpage
@@ -4132,6 +4150,7 @@ wellbehaved
 wenn
 werden
 werner
+wght
 whbaos
 whi
 whileaif
