@@ -20,6 +20,7 @@ import com.jpexs.decompiler.flash.SWF;
 import com.jpexs.decompiler.flash.SWFInputStream;
 import com.jpexs.decompiler.flash.SWFOutputStream;
 import com.jpexs.decompiler.flash.helpers.FontHelper;
+import com.jpexs.decompiler.flash.helpers.fontvar.InstancedFont;
 import com.jpexs.decompiler.flash.tags.base.FontTag;
 import com.jpexs.decompiler.flash.types.BasicType;
 import com.jpexs.decompiler.flash.types.KERNINGRECORD;
@@ -502,7 +503,7 @@ public class DefineFont3Tag extends FontTag {
                 }
             }
         }
-        int fontStyle = getFontStyle();
+        int fontStyle = font instanceof InstancedFont ? Font.PLAIN : getFontStyle();
         SHAPE shp = SHAPERECORD.fontCharacterToSHAPE(font, (int) Math.round(getDivider() * 1024), character);
         int code = (int) Utf8Helper.charToCodePoint(character, getCodesCharset());
 
@@ -557,7 +558,10 @@ public class DefineFont3Tag extends FontTag {
                     k--;
                 }
             }
-            List<FontHelper.KerningPair> kerning = getFontKerningPairs(font, (int) (getDivider() * 1024));
+            int emSize = (int) (getDivider() * 1024);
+            List<FontHelper.KerningPair> kerning = font instanceof InstancedFont
+                    ? ((InstancedFont) font).pairsFor(character, emSize)
+                    : getFontKerningPairs(font, emSize);
             for (FontHelper.KerningPair pair : kerning) {
                 int code1 = (int) Utf8Helper.charToCodePoint(pair.char1, getCodesCharset());
                 int code2 = (int) Utf8Helper.charToCodePoint(pair.char2, getCodesCharset());
@@ -575,6 +579,9 @@ public class DefineFont3Tag extends FontTag {
                     //empty
                 } else if (glyph2 == -1) {
                     continue;
+                }
+                if (fontKerningTable.size() >= 65535) {
+                    break;
                 }
                 fontKerningTable.add(new KERNINGRECORD(code1, code2, pair.kerning));
             }
@@ -645,7 +652,7 @@ public class DefineFont3Tag extends FontTag {
             }
             SHAPE shp = SHAPERECORD.fontCharacterToSHAPE(font, (int) Math.round(getDivider() * 1024), ch);
             newFontBoundsTable.add(shp.getBounds(1));
-            int fontStyle = getFontStyle();
+            int fontStyle = font instanceof InstancedFont ? Font.PLAIN : getFontStyle();
             Font advanceFont = font.deriveFont(fontStyle, 1024); // Not multiplied with divider as it causes problems to create font with height around 20k
             newFontAdvanceTable.add((int) getDivider() * Math.round(FontHelper.getFontAdvance(advanceFont, ch)));
         }
