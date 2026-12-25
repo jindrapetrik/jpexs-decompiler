@@ -42,7 +42,7 @@ if($load_from == "-filever")
                [
                    "file_name" => "ffdec_cli_${filever_tag}.zip",
                    "ossupport" => ["java"],
-                   "type_name" => "Command-line tools (Java required) - Zipped",
+                   "type_name" => "Command-line tools only (Java required) - Zipped",
                    "type_icon" => "zip"
                ],
                [
