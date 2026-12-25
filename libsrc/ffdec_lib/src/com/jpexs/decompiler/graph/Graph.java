@@ -2367,9 +2367,16 @@ public class Graph {
      * @param lastLoopId Last loop id
      */
     protected void processSwitches(List<GraphTargetItem> list, long lastLoopId) {
+        processSwitches(list, lastLoopId, true);
+    }
+
+    private void processSwitches(List<GraphTargetItem> list, long lastLoopId, boolean endsLoopBody) {
         loopi:
         for (int i = 0; i < list.size(); i++) {
             GraphTargetItem item = list.get(i);
+            GraphTargetItem lastItem = list.get(list.size() - 1);
+            boolean continueOnEnd = lastItem instanceof ContinueItem && ((ContinueItem) lastItem).loopId == lastLoopId;
+            boolean lastInList = i == list.size() - (continueOnEnd ? 2 : 1);
             if (item instanceof SwitchItem) {
                 SwitchItem swi = (SwitchItem) item;
 
@@ -2473,7 +2480,10 @@ public class Graph {
                         continue loopi;
                     }
                 }
-                if (hasContinues) {
+                // A break may replace a continue only when no commands follow it in the loop body.
+                boolean canReplaceContinues = hasContinues && (endsLoopBody || continueOnEnd)
+                        && (lastInList || breakCaseIndex > -1);
+                if (canReplaceContinues) {
                     for (int c = 0; c < swi.caseCommands.size(); c++) {
                         List<GraphTargetItem> commands = swi.caseCommands.get(c);
                         if (!commands.isEmpty()) {
@@ -2485,9 +2495,8 @@ public class Graph {
                         }
                     }
                 }
-                if (hasContinues && breakCaseIndex > -1 && i + 1 < list.size()) {
+                if (canReplaceContinues && !lastInList) {
                     List<GraphTargetItem> toAdd = new ArrayList<>();
-                    boolean continueOnEnd = list.get(list.size() - 1) instanceof ContinueItem;
                     int size = list.size();
                     for (int j = i + 1; j < size - (continueOnEnd ? 1 : 0); j++) {
                         toAdd.add(list.remove(i + 1));
@@ -2496,6 +2505,18 @@ public class Graph {
                     if (!targetCommands.isEmpty() && (targetCommands.get(targetCommands.size() - 1) instanceof BreakItem)) {
                         targetCommands.remove(targetCommands.size() - 1);
                     }
+                    if (swi.caseValues.stream().noneMatch(value -> value instanceof DefaultItem)) {
+                        // Values which match no case also reach the commands after the switch.
+                        int defaultIndex = swi.valuesMapping.lastIndexOf(breakCaseIndex) + 1;
+                        if (!targetCommands.isEmpty()) {
+                            // The last case has its own commands, so it falls through to the moved ones.
+                            targetCommands = new ArrayList<>();
+                            swi.caseCommands.add(targetCommands);
+                            breakCaseIndex++;
+                        }
+                        swi.caseValues.add(defaultIndex, new DefaultItem(dialect));
+                        swi.valuesMapping.add(defaultIndex, breakCaseIndex);
+                    }
                     targetCommands.addAll(toAdd);
                     if (toAdd.isEmpty() || (!((toAdd.get(toAdd.size() - 1) instanceof ExitItem) || (toAdd.get(toAdd.size() - 1) instanceof BreakItem)))) {
                         targetCommands.add(new BreakItem(dialect, null, null, swi.loop.id));
@@ -2503,8 +2524,9 @@ public class Graph {
                 }
                 fixSwitchEnd(swi);
             } else if (item instanceof IfItem) {
-                processSwitches(((IfItem) item).onTrue, lastLoopId);
-                processSwitches(((IfItem) item).onFalse, lastLoopId);
+                boolean branchEndsLoopBody = lastInList && (endsLoopBody || continueOnEnd);
+                processSwitches(((IfItem) item).onTrue, lastLoopId, branchEndsLoopBody);
+                processSwitches(((IfItem) item).onFalse, lastLoopId, branchEndsLoopBody);
             }
         }
     }
@@ -6022,7 +6044,17 @@ public class Graph {
         }
 
         if (!loopLocalData.loopTypeFound && !loopLocalData.precontinueCommands.isEmpty()) {
-            loopLocalData.loopItem.commands.addAll(loopLocalData.precontinueCommands);
+            List<List<GraphTargetItem>> continueCommands = new ArrayList<>();
+            getContinuesCommands(loopLocalData.loopItem.commands, continueCommands, loopLocalData.currentLoop.id);
+            if (continueCommands.isEmpty()) {
+                loopLocalData.loopItem.commands.addAll(loopLocalData.precontinueCommands);
+            } else {
+                // A continue skips the end of a while loop, but it executes the update of a for loop.
+                loopLocalData.li = new ForItem(dialect, null, null, loopLocalData.currentLoop, new ArrayList<>(),
+                        new TrueItem(dialect, null, null), loopLocalData.precontinueCommands, loopLocalData.loopItem.commands);
+                loopLocalData.ret.set(loopLocalData.ret.indexOf(loopLocalData.loopItem), loopLocalData.li);
+                loopLocalData.loopTypeFound = true;
+            }
         }
 
         //Loop with condition at the end (Do..While)
