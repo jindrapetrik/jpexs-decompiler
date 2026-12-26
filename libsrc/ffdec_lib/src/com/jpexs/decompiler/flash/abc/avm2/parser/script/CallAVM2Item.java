@@ -121,7 +121,7 @@ public class CallAVM2Item extends AVM2Item {
         }
         if (callable instanceof NameAVM2Item) {
             NameAVM2Item n = (NameAVM2Item) callable;
-            if (!localData.registerVars.containsKey(n.getVariableName())) {
+            if (!localData.registerVars.containsKey(n.getVariableName()) && n.getSlotNumber() <= 0) {
                 String cname = localData.currentClassBaseName;
                 DottedChain pkgName = localData.pkg;
                 GraphTargetItem obj = null;

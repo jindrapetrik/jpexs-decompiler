@@ -2690,21 +2690,44 @@ public class AVM2SourceGenerator implements SourceGenerator {
     }
 
     private static boolean searchPrototypeChain(int selectedNs, boolean instanceOnly, AbcIndexing abc, DottedChain pkg, String obj, String propertyName, Reference<String> outName, Reference<DottedChain> outNs, Reference<DottedChain> outPropNs, Reference<Integer> outPropNsKind, Reference<Integer> outPropNsIndex, Reference<GraphTargetItem> outPropType, Reference<ValueKind> outPropValue, Reference<ABC> outPropValueAbc, Reference<Boolean> isType, Reference<Trait> outPropTrait, PropertyAVM2Item.ResolveAccelerator accelerator) {
-        isType.setVal(false);
-        AbcIndexing.TraitIndex sp = abc.findScriptProperty(pkg.addWithSuffix(propertyName));
+        AbcIndexing.TraitIndex sp;
+        AbcFindPropertyKey key = new AbcFindPropertyKey(abc, propertyName, pkg, obj, abc.getSelectedAbc(), selectedNs, instanceOnly);
 
-        if (sp == null) {
-            AbcFindPropertyKey key = new AbcFindPropertyKey(abc, propertyName, pkg, obj, abc.getSelectedAbc(), selectedNs, instanceOnly);
+        if (accelerator.abcFindPropertyCache.containsKey(key)) {
+            sp = accelerator.abcFindPropertyCache.get(key);
+        } else {
+            Reference<Boolean> foundStatic = new Reference<>(null);
 
-            if (accelerator.abcFindPropertyCache.containsKey(key)) {
-                sp = accelerator.abcFindPropertyCache.get(key);
-            } else {
-                Reference<Boolean> foundStatic = new Reference<>(null);
-
-                sp = abc.findProperty(new AbcIndexing.PropertyDef(propertyName, new TypeItem(pkg.addWithSuffix(obj)), abc.getSelectedAbc(), selectedNs), !instanceOnly, true, true, foundStatic);
-                accelerator.abcFindPropertyCache.put(key, sp);
-            }
+            sp = abc.findProperty(new AbcIndexing.PropertyDef(propertyName, new TypeItem(pkg.addWithSuffix(obj)), abc.getSelectedAbc(), selectedNs), !instanceOnly, true, true, foundStatic);
+            accelerator.abcFindPropertyCache.put(key, sp);
         }
+        return setFoundProperty(sp, abc, outName, outNs, outPropNs, outPropNsKind, outPropNsIndex, outPropType, outPropValue, outPropValueAbc, isType, outPropTrait);
+    }
+
+    /**
+     * Searches a function, variable or class of a package.
+     *
+     * @param abc ABC
+     * @param pkg Package
+     * @param propertyName Property name
+     * @param outName Out name
+     * @param outNs Out namespace
+     * @param outPropNs Out property namespace
+     * @param outPropNsKind Out property namespace kind
+     * @param outPropNsIndex Out property namespace index
+     * @param outPropType Out property type
+     * @param outPropValue Out property value
+     * @param outPropValueAbc Out property value ABC
+     * @param isType Is type
+     * @param outPropTrait Out property trait
+     * @return True if found
+     */
+    public static boolean searchScriptProperty(AbcIndexing abc, DottedChain pkg, String propertyName, Reference<String> outName, Reference<DottedChain> outNs, Reference<DottedChain> outPropNs, Reference<Integer> outPropNsKind, Reference<Integer> outPropNsIndex, Reference<GraphTargetItem> outPropType, Reference<ValueKind> outPropValue, Reference<ABC> outPropValueAbc, Reference<Boolean> isType, Reference<Trait> outPropTrait) {
+        return setFoundProperty(abc.findScriptProperty(pkg.addWithSuffix(propertyName)), abc, outName, outNs, outPropNs, outPropNsKind, outPropNsIndex, outPropType, outPropValue, outPropValueAbc, isType, outPropTrait);
+    }
+
+    private static boolean setFoundProperty(AbcIndexing.TraitIndex sp, AbcIndexing abc, Reference<String> outName, Reference<DottedChain> outNs, Reference<DottedChain> outPropNs, Reference<Integer> outPropNsKind, Reference<Integer> outPropNsIndex, Reference<GraphTargetItem> outPropType, Reference<ValueKind> outPropValue, Reference<ABC> outPropValueAbc, Reference<Boolean> isType, Reference<Trait> outPropTrait) {
+        isType.setVal(false);
         if (sp != null) {
             if (sp.trait instanceof TraitClass) {
                 isType.setVal(true);

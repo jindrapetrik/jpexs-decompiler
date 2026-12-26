@@ -55,7 +55,7 @@ package tests
                returns null
                
                body
-                  maxstack 2
+                  maxstack 3
                   localcount 3
                   initscopedepth 5
                   maxscopedepth 7
@@ -85,10 +85,13 @@ package tests
                      newfunction 2
                      coerce QName(PackageNamespace(""),"Function")
                      setslot 2
-                     findpropstrict Multiname("innerFunc",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestInnerFunctionScope"),ProtectedNamespace("tests:TestInnerFunctionScope"),StaticProtectedNs("tests:TestInnerFunctionScope"),PrivateNamespace("TestInnerFunctionScope.as$0")])
+                     getscopeobject 1
+                     getslot 2
+                     getglobalscope
                      getscopeobject 1
                      getslot 1
-                     callpropvoid Multiname("innerFunc",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestInnerFunctionScope"),ProtectedNamespace("tests:TestInnerFunctionScope"),StaticProtectedNs("tests:TestInnerFunctionScope"),PrivateNamespace("TestInnerFunctionScope.as$0")]), 1
+                     call 1
+                     pop
                      returnvoid
                   end ; code
                end ; body

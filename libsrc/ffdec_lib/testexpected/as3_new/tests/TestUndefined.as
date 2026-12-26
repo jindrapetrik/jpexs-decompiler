@@ -120,8 +120,11 @@ package tests
                      getslot 1
                      pushbyte 10
                      iflt ofs0035
-                     findpropstrict Multiname("f",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestUndefined"),ProtectedNamespace("tests:TestUndefined"),StaticProtectedNs("tests:TestUndefined"),PrivateNamespace("TestUndefined.as$0")])
-                     callpropvoid Multiname("f",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestUndefined"),ProtectedNamespace("tests:TestUndefined"),StaticProtectedNs("tests:TestUndefined"),PrivateNamespace("TestUndefined.as$0")]), 0
+                     getscopeobject 1
+                     getslot 4
+                     getglobalscope
+                     call 0
+                     pop
                      returnvoid
                   end ; code
                end ; body

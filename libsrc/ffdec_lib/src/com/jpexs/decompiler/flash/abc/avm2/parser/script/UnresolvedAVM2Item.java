@@ -469,7 +469,7 @@ public class UnresolvedAVM2Item extends AssignableAVM2Item {
             }
         }
 
-        boolean isProperty = isScopeProperty(localData, currentClassFullName, thisType, paramTypes, paramNames, abc, callStack, variables, accelerator);
+        boolean isProperty = !mustBeType && isScopeProperty(localData, currentClassFullName, thisType, paramTypes, paramNames, abc, callStack, variables, accelerator);
 
         //search same package classes
         if (currentClassFullName != null && !isProperty) {

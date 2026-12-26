@@ -24,6 +24,7 @@ import com.jpexs.decompiler.flash.abc.avm2.parser.script.AbcIndexing;
 import com.jpexs.decompiler.flash.abc.avm2.parser.script.ActionScript3Parser;
 import com.jpexs.decompiler.flash.abc.avm2.parser.script.ActionScript3SimpleParser;
 import com.jpexs.decompiler.flash.abc.types.Multiname;
+import com.jpexs.decompiler.flash.abc.types.Namespace;
 import com.jpexs.decompiler.flash.importers.As3ScriptReplaceException;
 import com.jpexs.decompiler.flash.importers.As3ScriptReplaceExceptionItem;
 import com.jpexs.decompiler.flash.importers.FFDecAs3ScriptReplacer;
@@ -33,6 +34,7 @@ import com.jpexs.helpers.Reference;
 import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -151,6 +153,37 @@ public class ActionScript3ParserTest {
         }));
         assertEquals(Collections.frequency(propertyKinds, Multiname.MULTINAMELA), 3);
         assertEquals(Collections.frequency(propertyKinds, Multiname.MULTINAMEL), 1);
+    }
+
+    @Test
+    public void testMembersAndLocalsHideClasses() throws Exception {
+        SWF swf = new SWF();
+        ABC abc = new DoABC2Tag(swf).getABC();
+        AbcIndexing index = swf.getAbcIndex();
+        index.selectAbc(abc);
+        ActionScript3Parser parser = new ActionScript3Parser(index);
+        parser.addScript("package { public class Item { } }", "Item.as", 0, 0, null, abc);
+        parser.addScript("package { public class Test {\n"
+                + "private function Item(s:String):String { return s; }\n"
+                + "public function member():String { return this.Item(\"a\") + Item(\"b\"); }\n"
+                + "public function type(item:Item):Item { return item; }\n"
+                + "public function local():String {\n"
+                + "var Item:Function = function(s:String):String { return s; };\n"
+                + "return Item(\"c\");\n"
+                + "}\n"
+                + "} }", "Test.as", 1, 1, null, abc);
+
+        List<Integer> calledNamespaceKinds = new ArrayList<>();
+        List<Integer> calledLocals = new ArrayList<>();
+        abc.bodies.forEach(body -> body.getCode().code.forEach(instruction -> {
+            if (instruction.definition.instructionCode == AVM2Instructions.CallProperty) {
+                calledNamespaceKinds.add(abc.constants.getMultiname(instruction.operands[0]).getSimpleNamespaceKind(abc.constants));
+            } else if (instruction.definition.instructionCode == AVM2Instructions.Call) {
+                calledLocals.add(instruction.operands[0]);
+            }
+        }));
+        assertEquals(calledNamespaceKinds, Arrays.asList(Namespace.KIND_PRIVATE, Namespace.KIND_PRIVATE));
+        assertEquals(calledLocals, Collections.singletonList(1));
     }
 
     @Test
