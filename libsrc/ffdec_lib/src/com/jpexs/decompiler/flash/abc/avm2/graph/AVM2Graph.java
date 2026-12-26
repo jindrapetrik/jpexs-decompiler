@@ -428,6 +428,12 @@ public class AVM2Graph extends Graph {
             if (!avm2LocalData.defaultParts.values().contains(finallySwitchTarget)) {
                 for (ThrowState ts : throwStates) {
                     ts.throwingParts.remove(finallySwitchTarget);
+                    // A return can go on to the next finally in a part of its own.
+                    for (GraphPart next : finallySwitchTarget.nextParts) {
+                        if (avm2LocalData.finallyJumps.containsKey(next)) {
+                            ts.throwingParts.remove(next);
+                        }
+                    }
                 }
                 //finallySwitchTarget.throwParts.clear(); // having throwparts in these causes problems
             }
@@ -584,6 +590,9 @@ public class AVM2Graph extends Graph {
 
                 int finEndIp = avm2code.adr2pos(ex.end, true) - 1;
                 GraphPart prevFinallyEndPart = searchPart(finEndIp, allParts);
+                if (prevFinallyEndPart != null && isUnusedFinallyBranch(localData, prevFinallyEndPart)) {
+                    prevFinallyEndPart = null;
+                }
 
                 if (prevFinallyEndPart != null) {
                     for (int j = prevFinallyEndPart.start; j <= prevFinallyEndPart.end; j++) {
@@ -603,6 +612,12 @@ public class AVM2Graph extends Graph {
                             break;
                         }
                     }
+                }
+
+                // Only one path reaches the end, so the push is in the same part as the commands before it.
+                if (defaultPushByte == null && prevFinallyEndPart != null && prevFinallyEndPart.nextParts.contains(finallyPart)
+                        && avm2code.code.get(finEndIp).definition instanceof PushByteIns) {
+                    defaultPushByte = avm2code.code.get(finEndIp).operands[0];
                 }
 
                 if (defaultPushByte == null) {
@@ -1110,6 +1125,29 @@ public class AVM2Graph extends Graph {
     }
 
     /**
+     * Checks whether a part is a branch of a finally switch which no path
+     * selects. This happens when every path of a try and its catches leaves.
+     *
+     * @param localData Local data
+     * @param part Part
+     * @return True if no path leads to the part
+     */
+    private boolean isUnusedFinallyBranch(AVM2LocalData localData, GraphPart part) {
+        Set<GraphPart> visited = new HashSet<>();
+        while (visited.add(part) && !localData.finallyJumps.containsValue(part)) {
+            List<GraphPart> refs = getRealRefs(part);
+            if (!refs.isEmpty() && localData.ignoredSwitches.values().containsAll(refs)) {
+                return true;
+            }
+            if (refs.size() != 1) {
+                return false;
+            }
+            part = refs.get(0);
+        }
+        return false;
+    }
+
+    /**
      * Search first part outside try-catch.
      *
      * @param localData Local data
@@ -1293,16 +1331,19 @@ public class AVM2Graph extends Graph {
     }
 
     /**
-     * Finds nearest part outside catch.
+     * Finds nearest part outside catch. A return, break or continue which
+     * leaves through finally is not such a part.
      *
-     * @param tryTarget Try target
+     * @param localData Local data
      * @param catchParts Catch parts
      * @return Graph part
      */
-    private GraphPart findNearestPartOutsideCatch(GraphPart tryTarget, Set<GraphPart> catchParts) {
+    private GraphPart findNearestPartOutsideCatch(AVM2LocalData localData, Set<GraphPart> catchParts) {
         for (GraphPart p : catchParts) {
             for (GraphPart n : p.nextParts) {
-                if (!catchParts.contains(n)) {
+                GraphPart finallyTarget = localData.finallyJumps.get(n);
+                if (!catchParts.contains(n)
+                        && (finallyTarget == null || localData.defaultParts.containsValue(finallyTarget))) {
                     return n;
                 }
             }
@@ -1419,7 +1460,8 @@ public class AVM2Graph extends Graph {
                 afterPart = searchFirstPartOutSideTryCatch(localData, catchedExceptions.get(0), loops, allParts);
                 // A return in a nested try may leave through an enclosing finally.
                 // Its shared body is not the continuation of the nested catch.
-                if (localData.finallyBodyParts.containsValue(afterPart)) {
+                if (localData.finallyBodyParts.containsValue(afterPart)
+                        || afterPart != null && isUnusedFinallyBranch(localData, afterPart)) {
                     afterPart = null;
                 }
                 //System.err.println("oursidetrycatch: " + afterPart);
@@ -1436,7 +1478,7 @@ public class AVM2Graph extends Graph {
                     int eId = catchedExceptionIds.get(e);
                     for (ThrowState ts : throwStates) {
                         if (ts.exceptionId == eId) {
-                            GraphPart possibleAfter = findNearestPartOutsideCatch(ts.targetPart, ts.catchParts);
+                            GraphPart possibleAfter = findNearestPartOutsideCatch(localData, ts.catchParts);
                             if (possibleAfter != null) {
                                 if (!stopPart.contains(possibleAfter)) {
                                     catchAfterParts.add(possibleAfter);
@@ -1473,7 +1515,7 @@ public class AVM2Graph extends Graph {
                     }
                 }
                 stack = (TranslateStack) stack.clone();
-                tryCommands = printGraph(hasEmptyStackPops, foundGotos, partCodes, partCodePos, visited, localData, stack, allParts, null, part, stopPart2, stopPartKind2, loops, throwStates, staticOperation, path);
+                tryCommands = printGraph(hasEmptyStackPops, foundGotos, partCodes, partCodePos, visited, prepareBranchLocalData(localData), stack, allParts, null, part, stopPart2, stopPartKind2, loops, throwStates, staticOperation, path);
             }
 
             boolean inlinedFinally = false;
@@ -1593,7 +1635,7 @@ public class AVM2Graph extends Graph {
                     tryStopPartKind.add(StopPartKind.OTHER);
                 }
 
-                tryCommands = printGraph(hasEmptyStackPops, foundGotos, partCodes, partCodePos, visited, localData, stack, allParts, null, part, tryStopPart, tryStopPartKind, loops, throwStates, staticOperation, path);
+                tryCommands = printGraph(hasEmptyStackPops, foundGotos, partCodes, partCodePos, visited, prepareBranchLocalData(localData), stack, allParts, null, part, tryStopPart, tryStopPartKind, loops, throwStates, staticOperation, path);
                 makeAllCommands(tryCommands, stack);
                 processIfs(tryCommands);
 
@@ -1746,6 +1788,9 @@ public class AVM2Graph extends Graph {
 
             if (!finallyAsUnnamedException && !inlinedFinally && catchedExceptions.isEmpty() && finallyCommands.isEmpty()) {
                 currentRet.addAll(tryCommands);
+                if (afterPart != null) {
+                    printGraph(hasEmptyStackPops, foundGotos, partCodes, partCodePos, visited, localData, stack, allParts, null, afterPart, stopPart, stopPartKind, loops, throwStates, currentRet, staticOperation, path, recursionLevel);
+                }
                 return true;
             }
 
