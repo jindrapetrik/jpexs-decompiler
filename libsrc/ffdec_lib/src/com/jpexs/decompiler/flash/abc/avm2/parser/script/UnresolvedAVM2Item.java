@@ -782,6 +782,10 @@ public class UnresolvedAVM2Item extends AssignableAVM2Item {
         GraphTargetItem ntype = thisType;
         if (isSuper) {
             AbcIndexing.ClassIndex ci = abc.findClass(thisType, null, null/*FIXME?*/);
+            if (ci == null && localData != null) {
+                //Class outside of the package
+                ci = abc.findClass(new TypeItem(localData.currentClassBaseName), abc.getSelectedAbc(), localData.scriptIndex);
+            }
             if (ci == null) {
                 throw new CompilationException("This class not found", line);
             }
@@ -789,7 +793,7 @@ public class UnresolvedAVM2Item extends AssignableAVM2Item {
             if (ci == null) {
                 ntype = new TypeItem("Object");
             } else {
-                ntype = new TypeItem(ci.abc.instance_info.get(ci.index).getName(ci.abc.constants).getNameWithNamespace(new LinkedHashSet<>(), ci.abc, ci.abc.constants, true));
+                ntype = AbcIndexing.multinameToType(new LinkedHashSet<>(), ci.abc.instance_info.get(ci.index).name_index, ci.abc, ci.abc.constants);
             }
         }
 

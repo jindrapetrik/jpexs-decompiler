@@ -1893,41 +1893,20 @@ public class AVM2SourceGenerator implements SourceGenerator {
                 continue;
             }
             if (item instanceof ClassAVM2Item) {
-                int minClassIndex = -1;
                 localData.currentClassBaseName = ((ClassAVM2Item) item).classBaseName;
                 InstanceInfo instanceInfo = abcIndex.getSelectedAbc().instance_info.get(((TraitClass) traits[k]).class_info);
-                ABC abc = abcIndex.getSelectedAbc();
                 if (((ClassAVM2Item) item).extendsOp != null) {
                     instanceInfo.super_index = typeName(localData, ((ClassAVM2Item) item).extendsOp);
                 } else {
                     instanceInfo.super_index = abcIndex.getSelectedAbc().constants.getMultinameId(Multiname.createQName(false, str("Object"), namespace(Namespace.KIND_PACKAGE, "")), true);
                 }
-                if (instanceInfo.super_index != 0) {
-                    int foundClass = abc.findClassByName(abc.constants.getMultiname(instanceInfo.super_index).getNameWithNamespace(new LinkedHashSet<>(), abc, abc.constants, true));
-                    if (foundClass > -1) {
-                        if (foundClass > minClassIndex) {
-                            minClassIndex = foundClass;
-                        }
-                    }
-                }
                 instanceInfo.interfaces = new int[((ClassAVM2Item) item).implementsOp.size()];
                 for (int i = 0; i < ((ClassAVM2Item) item).implementsOp.size(); i++) {
                     instanceInfo.interfaces[i] = superIntName(localData, ((ClassAVM2Item) item).implementsOp.get(i));
-                    int foundIface = abc.findClassByName(abc.constants.getMultiname(instanceInfo.interfaces[i]).getNameWithNamespace(new LinkedHashSet<>(), abc, abc.constants, true));
-                    if (foundIface > -1) {
-                        if (foundIface > minClassIndex) {
-                            minClassIndex = foundIface;
-                        }
-                    }
-                }
-                int oldClassIndex = ((TraitClass) traits[k]).class_info;
-                if (oldClassIndex <= minClassIndex) {
-                    abc.moveClass(oldClassIndex, minClassIndex + 1);
                 }
                 localData.currentClassBaseName = null;
             }
             if (item instanceof InterfaceAVM2Item) {
-                int minClassIndex = -1;
                 localData.currentClassBaseName = ((InterfaceAVM2Item) item).baseName;
                 ABC abc = abcIndex.getSelectedAbc();
                 InstanceInfo instanceInfo = abc.instance_info.get(((TraitClass) traits[k]).class_info);
@@ -1935,21 +1914,44 @@ public class AVM2SourceGenerator implements SourceGenerator {
                 for (int i = 0; i < ((InterfaceAVM2Item) item).superInterfaces.size(); i++) {
                     GraphTargetItem un = ((InterfaceAVM2Item) item).superInterfaces.get(i);
                     instanceInfo.interfaces[i] = superIntName(localData, un);
-
-                    int foundIface = abc.findClassByName(abc.constants.getMultiname(instanceInfo.interfaces[i]).getNameWithNamespace(new LinkedHashSet<>(), abc, abc.constants, true));
-                    if (foundIface > -1) {
-                        if (foundIface > minClassIndex) {
-                            minClassIndex = foundIface;
-                        }
-                    }
-                }
-                int oldClassIndex = ((TraitClass) traits[k]).class_info;
-                if (oldClassIndex <= minClassIndex) {
-                    abc.moveClass(oldClassIndex, minClassIndex + 1);
                 }
                 localData.currentClassBaseName = null;
             }
         }
+        moveClassesAfterParents(traits);
+    }
+
+    /**
+     * Moves classes so that each one is after its superclass and interfaces.
+     *
+     * @param traits Traits
+     */
+    private void moveClassesAfterParents(Trait[] traits) {
+        ABC abc = abcIndex.getSelectedAbc();
+        boolean moved = true;
+        //A moved class can end up after its own subclasses, so repeat
+        for (int pass = 0; moved && pass < traits.length; pass++) {
+            moved = false;
+            for (Trait trait : traits) {
+                if (!(trait instanceof TraitClass)) {
+                    continue;
+                }
+                int classIndex = ((TraitClass) trait).class_info;
+                InstanceInfo instanceInfo = abc.instance_info.get(classIndex);
+                int lastParentIndex = instanceInfo.super_index == 0 ? -1 : findClassIndex(abc, instanceInfo.super_index);
+                for (int iface : instanceInfo.interfaces) {
+                    lastParentIndex = Math.max(lastParentIndex, findClassIndex(abc, iface));
+                }
+                if (classIndex <= lastParentIndex) {
+                    abc.moveClass(classIndex, lastParentIndex + 1);
+                    moved = true;
+                }
+            }
+        }
+    }
+
+    private int findClassIndex(ABC abc, int multinameIndex) {
+        return abc.findClassByName(abc.constants.getMultiname(multinameIndex).getNameWithNamespace(new LinkedHashSet<>(), abc, abc.constants, true));
     }
 
     /**
@@ -2231,7 +2233,8 @@ public class AVM2SourceGenerator implements SourceGenerator {
                 //tc.class_info = abc.instance_info.size() - 1;
                 tc.kindType = Trait.TRAIT_CLASS;
                 //tc.name_index = traitName(((InterfaceAVM2Item) item).namespace, ((InterfaceAVM2Item) item).baseName);
-                tc.slot_id = 0; //?
+                tc.slot_id = 0; //The player assigns the next number
+                slot_id++;
                 ts.traits.add(tc);
                 traits[k] = tc;
                 traits[k].metadata = generateMetadata(((InterfaceAVM2Item) item).metadata, abcIndex.getSelectedAbc());
@@ -2316,7 +2319,8 @@ public class AVM2SourceGenerator implements SourceGenerator {
                     tsc.value_kind = vk.value_kind;
                     tsc.value_index = vk.value_index;
                 }*/
-                tsc.slot_id = !isScriptTraits && isStatic ? slot_id++ : 0;
+                tsc.slot_id = !isScriptTraits && isStatic ? slot_id : 0;
+                slot_id++;
                 ts.traits.add(tsc);
                 traits[k] = tsc;
                 traits[k].metadata = metadata;

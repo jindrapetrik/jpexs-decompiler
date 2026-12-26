@@ -24,6 +24,7 @@ import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instructions;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.other.FindPropertyStrictIns;
 import com.jpexs.decompiler.flash.abc.avm2.model.ApplyTypeAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.InitVectorAVM2Item;
+import com.jpexs.decompiler.flash.abc.types.InstanceInfo;
 import com.jpexs.decompiler.flash.abc.types.MethodBody;
 import com.jpexs.decompiler.flash.abc.types.Multiname;
 import com.jpexs.decompiler.flash.abc.types.Namespace;
@@ -311,10 +312,15 @@ public class PropertyAVM2Item extends AssignableAVM2Item {
                             // super is special cause its static type is the super class, but it still allows access to protected members
                             // so for super to work we need to also allow the protected namespace of the super class
                             // however this namespace is in the ABC of the super class and not in abcIndex.getSelectedAbc()
-                            AbcIndexing.ClassIndex ci = abcIndex.findClass(objType, null, null/*FIXME?*/);
-                            int superProtectedNs = ci.abc.instance_info.get(ci.index).protectedNS;
-                            Reference<Boolean> foundStatic = new Reference<>(null);                
-                            AbcIndexing.TraitIndex sp = abcIndex.findProperty(new AbcIndexing.PropertyDef(propertyName, objType, ci.abc, superProtectedNs), false, true, true, foundStatic);
+                            AbcIndexing.ClassIndex ci = abcIndex.findClass(objType, abc, localData.scriptIndex);
+                            Reference<Boolean> foundStatic = new Reference<>(null);
+                            AbcIndexing.TraitIndex sp = null;
+                            while (ci != null && sp == null) {
+                                InstanceInfo superInfo = ci.abc.instance_info.get(ci.index);
+                                GraphTargetItem superType = AbcIndexing.multinameToType(new LinkedHashSet<>(), superInfo.name_index, ci.abc, ci.abc.constants);
+                                sp = abcIndex.findProperty(new AbcIndexing.PropertyDef(propertyName, superType, ci.abc, superInfo.protectedNS), false, true, true, foundStatic);
+                                ci = ci.parent;
+                            }
                             if (sp != null) {
                                 objType = sp.objType;
                                 Namespace ns = sp.trait.getName(sp.abc).getNamespace(sp.abc.constants);

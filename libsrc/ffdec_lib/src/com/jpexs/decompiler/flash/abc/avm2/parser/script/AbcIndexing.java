@@ -1348,8 +1348,13 @@ public final class AbcIndexing {
         for (ClassIndex cindex : addedClasses) {
             int parentClassName = abc.instance_info.get(cindex.index).super_index;
             if (parentClassName > 0) {
-                TypeItem parentClass = new TypeItem(abc.constants.getMultiname(parentClassName).getNameWithNamespace(new LinkedHashSet<>(), abc, abc.constants, true));
-                ClassIndex parentClassIndex = findClass(parentClass, abc, null);
+                Multiname parentName = abc.constants.getMultiname(parentClassName);
+                //A private parent is a class outside of the package in the same script
+                boolean isPrivate = parentName.getSimpleNamespaceKind(abc.constants) == Namespace.KIND_PRIVATE;
+                GraphTargetItem parentClass = isPrivate
+                        ? multinameToType(new LinkedHashSet<>(), parentClassName, abc, abc.constants)
+                        : new TypeItem(parentName.getNameWithNamespace(new LinkedHashSet<>(), abc, abc.constants, true));
+                ClassIndex parentClassIndex = findClass(parentClass, abc, isPrivate ? cindex.scriptIndex : null);
                 if (parentClassIndex == null) {
                     //Parent class can be deleted, do not check. TODO: handle this better
                     //throw new RuntimeException("Parent class " + parentClass + " definition not found!");

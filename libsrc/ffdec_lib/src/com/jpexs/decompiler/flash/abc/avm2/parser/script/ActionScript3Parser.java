@@ -712,7 +712,7 @@ public class ActionScript3Parser {
         NamespaceItem privateNs = new NamespaceItem(pkg.name.toRawString().isEmpty() ? classNameStr : pkg.name.toRawString() + ":" + classNameStr, Namespace.KIND_PRIVATE, -1);
         NamespaceItem protectedNs = new NamespaceItem(pkg.name.toRawString().isEmpty() ? classNameStr : pkg.name.toRawString() + ":" + classNameStr, Namespace.KIND_PROTECTED, -1);
         NamespaceItem staticProtectedNs = new NamespaceItem(pkg.name.toRawString().isEmpty() ? classNameStr : pkg.name.toRawString() + ":" + classNameStr, Namespace.KIND_STATIC_PROTECTED, -1);
-        NamespaceItem packageInternalNs = new NamespaceItem(pkg.name, Namespace.KIND_PACKAGE_INTERNAL, -1);
+        NamespaceItem packageInternalNs = outsidePackage ? pkg : new NamespaceItem(pkg.name, Namespace.KIND_PACKAGE_INTERNAL, -1);
         NamespaceItem interfaceNs = new NamespaceItem(pkg.name.toRawString().isEmpty() ? classNameStr : pkg.name.toRawString() + ":" + classNameStr, Namespace.KIND_NAMESPACE, -1);
 
         openedNamespaces = new ArrayList<>(openedNamespaces);
@@ -1289,14 +1289,32 @@ public class ActionScript3Parser {
                         List<Integer> indices = new ArrayList<>();
                         List<String> names = new ArrayList<>();
                         List<String> namespaces = new ArrayList<>();
-                        //FIXME for Private classes in script (?)
-                        AVM2SourceGenerator.parentNamesAddNames(abcIndex, null, AVM2SourceGenerator.resolveType(new SourceGeneratorLocalData(new HashMap<>(), 0, false, 0), ((TypeItem) ((UnresolvedAVM2Item) extendsTypeStr)
-                                .resolve(null, pkgName.addWithSuffix(subNameStr).toRawString(), null, new ArrayList<>(), new ArrayList<>(), abcIndex, new ArrayList<>(), new ArrayList<>())), abcIndex), indices, names, namespaces);
-                        for (int i = 0; i < names.size(); i++) {
-                            if (namespaces.get(i) == null || namespaces.get(i).isEmpty()) {
+                        UnresolvedAVM2Item parent = (UnresolvedAVM2Item) extendsTypeStr;
+                        //Parents in this script are not indexed yet. AS3 requires them to be before their subclasses.
+                        for (int i = traits.size() - 1; i >= 0 && parent != null; i--) {
+                            if (!(traits.get(i) instanceof ClassAVM2Item)) {
                                 continue;
                             }
-                            subOpenedNamespaces.add(new NamespaceItem(namespaces.get(i) + ":" + names.get(i), Namespace.KIND_STATIC_PROTECTED, -1));
+                            ClassAVM2Item cls = (ClassAVM2Item) traits.get(i);
+                            String parentName = parent.getVariableName().toRawString();
+                            if (parentName.equals(cls.classBaseName) || parentName.equals(cls.pkg.name.addWithSuffix(cls.classBaseName).toRawString())) {
+                                names.add(cls.classBaseName);
+                                namespaces.add(cls.pkg.name.toRawString());
+                                parent = (UnresolvedAVM2Item) cls.extendsOp;
+                            }
+                        }
+                        if (parent != null) {
+                            AVM2SourceGenerator.parentNamesAddNames(abcIndex, null, AVM2SourceGenerator.resolveType(new SourceGeneratorLocalData(new HashMap<>(), 0, false, 0), ((TypeItem) parent
+                                    .resolve(null, pkgName.addWithSuffix(subNameStr).toRawString(), null, new ArrayList<>(), new ArrayList<>(), abcIndex, new ArrayList<>(), new ArrayList<>())), abcIndex), indices, names, namespaces);
+                        }
+                        for (int i = 0; i < names.size(); i++) {
+                            if (namespaces.get(i) == null) {
+                                continue;
+                            }
+                            String parentNs = namespaces.get(i).isEmpty() ? names.get(i) : namespaces.get(i) + ":" + names.get(i);
+                            if (!parentNs.equals("Object")) {
+                                subOpenedNamespaces.add(new NamespaceItem(parentNs, Namespace.KIND_STATIC_PROTECTED, -1));
+                            }
                         }
                     }
 
