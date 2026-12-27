@@ -106,6 +106,26 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result), result);
     }
 
+    @DataProvider(name = "booleanRightOperands")
+    public Object[][] booleanRightOperands() {
+        return new Object[][]{
+            {"a = b || false;", "a = b || false;"},
+            {"a = b && true;", "a = b && true;"},
+            {"a = b || c || false;", "a = b || c || false;"},
+            {"trace(o.loop || false);", "trace(o.loop || false);"},
+            {"a = b == 1 || false;", "a = b == 1;"},
+            {"a = b < 1 && true;", "a = b < 1;"},
+            {"a = (!b || c == 1) || false;", "a = !b || c == 1;"}
+        };
+    }
+
+    @Test(dataProvider = "booleanRightOperands")
+    public void testBooleanRightOperandIsHiddenOnlyAfterBoolean(String source, String expected) throws Exception {
+        String result = compileAndDecompile(source);
+        Assert.assertEquals(result, expected);
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
     private String decompile(SWF swf, ASMSource tag, List<Action> compiledActions) throws Exception {
         return decompile(swf, tag, compiledActions, 1);
     }
