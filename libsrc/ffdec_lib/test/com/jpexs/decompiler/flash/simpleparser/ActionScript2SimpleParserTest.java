@@ -70,6 +70,13 @@ public class ActionScript2SimpleParserTest {
     }
 
     @Test
+    public void multipleVariablesInOneVarAreParsed() throws Exception {
+        List<SimpleParseException> errors = parse("var x = 1, y:Number, z = x;\nfor (var i = 0, j = 5; i < j; i++) {\n}\n");
+        assertTrue(errors.isEmpty(), errors.toString());
+        assertTrue(!parse("var x = 1, ;\n").isEmpty());
+    }
+
+    @Test
     public void classWithoutClosingBraceIsReported() throws Exception {
         List<SimpleParseException> errors = parse("class Menu extends MovieClip\n{\n   var count:Number = 0;\n");
         assertEquals(errors.size(), 1);

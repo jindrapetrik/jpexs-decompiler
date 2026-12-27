@@ -1548,25 +1548,29 @@ public class ActionScript2Parser {
                 expectedType(SymbolType.CURLY_CLOSE);
                 break;
             case VAR:
-                s = lex();
-                expectedIdentifier(s, lexer.yyline());
-                String varIdentifier = s.value.toString();
-                s = lex();
-                if (s.type == SymbolType.COLON) {
-                    type(variables);
+                List<GraphTargetItem> varItems = new ArrayList<>();
+                do {
                     s = lex();
-                    //TODO: handle value type
-                }
+                    expectedIdentifier(s, lexer.yyline());
+                    String varIdentifier = s.value.toString();
+                    s = lex();
+                    if (s.type == SymbolType.COLON) {
+                        type(variables);
+                        s = lex();
+                        //TODO: handle value type
+                    }
 
-                if (s.type == SymbolType.ASSIGN) {
-                    GraphTargetItem varval = (expression(inWith, inFunction, inMethod, inTellTarget, true, variables, functions, false, hasEval));
-                    ret = new VariableActionItem(varIdentifier, varval, true);
-                    variables.add((VariableActionItem) ret);
-                } else {
-                    ret = new VariableActionItem(varIdentifier, new DirectValueActionItem(Undefined.INSTANCE), true);
-                    variables.add((VariableActionItem) ret);
-                    lexer.pushback(s);
-                }
+                    GraphTargetItem varval = new DirectValueActionItem(Undefined.INSTANCE);
+                    if (s.type == SymbolType.ASSIGN) {
+                        varval = (expression(inWith, inFunction, inMethod, inTellTarget, true, variables, functions, false, hasEval));
+                        s = lex();
+                    }
+                    VariableActionItem varItem = new VariableActionItem(varIdentifier, varval, true);
+                    variables.add(varItem);
+                    varItems.add(varItem);
+                } while (s.type == SymbolType.COMMA);
+                lexer.pushback(s);
+                ret = varItems.size() == 1 ? varItems.get(0) : new BlockItem(DIALECT, null, null, varItems);
                 break;
             case CURLY_OPEN:
                 ret = new BlockItem(DIALECT, null, null, commands(inWith, inFunction, inMethod, forinlevel, inTellTarget, variables, functions, hasEval));
