@@ -870,8 +870,11 @@ public class ActionScript2SimpleParser implements SimpleParser {
                 }
                 break;
             case VAR:
-                s = lex();
-                if (expectedIdentifier(errors, s, lexer.yyline())) {
+                do {
+                    s = lex();
+                    if (!expectedIdentifier(errors, s, lexer.yyline())) {
+                        break;
+                    }
                     Path varIdentifier = new Path(s.value.toString());
                     int varPosition = s.position;
                     s = lex();
@@ -883,14 +886,13 @@ public class ActionScript2SimpleParser implements SimpleParser {
 
                     if (s.type == SymbolType.ASSIGN) {
                         expression(errors, inWith, inFunction, inMethod, inTellTarget, true, variables, false, hasEval);
-                        Variable vret = new Variable(true, varIdentifier, varPosition);
-                        variables.add(vret);
-                    } else {
-                        Variable vret = new Variable(true, varIdentifier, varPosition);
-                        variables.add(vret);
-                        lexer.pushback(s);
+                        s = lex();
                     }
+                    variables.add(new Variable(true, varIdentifier, varPosition));
                     ret = true;
+                } while (s.type == SymbolType.COMMA);
+                if (ret) {
+                    lexer.pushback(s);
                 }
                 break;
             case CURLY_OPEN:
