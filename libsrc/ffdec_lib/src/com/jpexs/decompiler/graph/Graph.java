@@ -4723,6 +4723,23 @@ public class Graph {
     }
 
     /**
+     * Checks whether the item always evaluates to true or false. Operators
+     * {@code &&} and {@code ||} return one of their operands, so both operands
+     * need to be boolean.
+     *
+     * @param item Item
+     * @return True when the value of the item is always boolean
+     */
+    private boolean isBooleanValue(GraphTargetItem item) {
+        GraphTargetItem value = item.getNotCoercedNoDup();
+        if (value instanceof AndItem || value instanceof OrItem) {
+            BinaryOpItem op = (BinaryOpItem) value;
+            return isBooleanValue(op.getLeftSide()) && isBooleanValue(op.getRightSide());
+        }
+        return TypeItem.BOOLEAN.equals(item.returnType());
+    }
+
+    /**
      * Gets the right operand of a short-circuit branch which discards the left
      * operand and leaves a replacement value on the stack.
      *
@@ -5730,7 +5747,8 @@ public class Graph {
                                         isIf = false;
                                         if (hideEmptyTrueFalse && prevExpr.getNotCoercedNoDup() instanceof FalseItem) {
                                             stack.push(rightSide);
-                                        } else if (hideEmptyTrueFalse && rightSide.getNotCoercedNoDup() instanceof FalseItem) {
+                                        } else if (hideEmptyTrueFalse && rightSide.getNotCoercedNoDup() instanceof FalseItem
+                                                && isBooleanValue(prevExpr)) {
                                             stack.push(prevExpr);
                                         } else {
                                             stack.push(new OrItem(dialect, null, localData.lineStartInstruction, prevExpr, rightSide));
@@ -5742,7 +5760,8 @@ public class Graph {
                                         isIf = false;
                                         if (hideEmptyTrueFalse && prevExpr.getNotCoercedNoDup() instanceof TrueItem) {
                                             stack.push(rightSide);
-                                        } else if (hideEmptyTrueFalse && rightSide.getNotCoercedNoDup() instanceof TrueItem) {
+                                        } else if (hideEmptyTrueFalse && rightSide.getNotCoercedNoDup() instanceof TrueItem
+                                                && isBooleanValue(prevExpr)) {
                                             stack.push(prevExpr);
                                         } else {
                                             stack.push(new AndItem(dialect, null, localData.lineStartInstruction, prevExpr, rightSide));
