@@ -94,6 +94,11 @@ import java.util.logging.Logger;
 public class Graph {
 
     /**
+     * Loops of the graph which is currently translated
+     */
+    protected List<Loop> activeLoops = new ArrayList<>();
+
+    /**
      * Graph entry points
      */
     public List<GraphPart> heads;
@@ -1123,6 +1128,16 @@ public class Graph {
     }
 
     /**
+     * Method called after detecting loops. Override this method to adjust them.
+     *
+     * @param loops Loops
+     * @param allParts All parts
+     */
+    protected void afterDetectLoops(List<Loop> loops, Set<GraphPart> allParts) {
+
+    }
+
+    /**
      * Method called after populating all parts.
      *
      * @param allParts All parts
@@ -1219,6 +1234,8 @@ public class Graph {
         }
 
         loops = loops2;
+        afterDetectLoops(loops, allParts);
+        activeLoops = loops;
         /*System.err.println("<loopspre>");
          for (Loop el : loops) {
          System.err.println(el);

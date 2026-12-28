@@ -53,8 +53,10 @@ import com.jpexs.decompiler.flash.action.swf4.ActionPush;
 import com.jpexs.decompiler.flash.action.swf4.RegisterNumber;
 import com.jpexs.decompiler.flash.action.swf5.ActionDefineFunction;
 import com.jpexs.decompiler.flash.action.swf5.ActionEquals2;
+import com.jpexs.decompiler.flash.action.swf5.ActionWith;
 import com.jpexs.decompiler.flash.action.swf6.ActionStrictEquals;
 import com.jpexs.decompiler.flash.action.swf7.ActionDefineFunction2;
+import com.jpexs.decompiler.flash.action.swf7.ActionTry;
 import com.jpexs.decompiler.flash.configuration.Configuration;
 import com.jpexs.decompiler.flash.ecma.EcmaScript;
 import com.jpexs.decompiler.flash.ecma.Null;
@@ -144,6 +146,9 @@ public class ActionGraph extends Graph {
     /** With/try sections share the operand stack of their enclosing graph. */
     private boolean sharesOperandStack;
 
+    /** Jumps from this with/try section to the enclosing loops, null when there are none. */
+    private ActionOuterJumps outerJumps;
+
     /** Parts whose execution from before the function would redeclare it. */
     private final Set<GraphPart> recursiveFunctionEntries = new HashSet<>();
 
@@ -181,6 +186,168 @@ public class ActionGraph extends Graph {
         this.uninitializedClassTraits = uninitializedClassTraits;
         this.insideDoInitAction = insideDoInitAction;
         this.insideFunction = insideFunction;
+    }
+
+    private void setOuterJumps(ActionOuterJumps outerJumps) {
+        this.outerJumps = outerJumps;
+        getGraphCode().setOuterJumps(outerJumps);
+    }
+
+    @Override
+    protected void afterDetectLoops(List<Loop> loops, Set<GraphPart> allParts) {
+        detectSectionContinues(loops, allParts);
+        if (outerJumps == null) {
+            return;
+        }
+        for (Loop loop : loops) {
+            loop.id += outerJumps.nextLoopId;
+        }
+        for (Map.Entry<Long, ActionOuterJumps.Target> entry : outerJumps.getLoopTargets().entrySet()) {
+            GraphPart part = searchPart(outerJumps.getPosition(entry.getKey()), allParts);
+            if (part == null) {
+                continue;
+            }
+            ActionOuterJumps.Target target = entry.getValue();
+            Loop loop = new Loop(target.loopId, target.isContinue ? part : null, target.isContinue ? null : part);
+            loop.phase = 1;
+            loops.add(0, loop);
+        }
+    }
+
+    /**
+     * Adjusts precontinues of loops which are continued from a with/try section.
+     * Such jumps are not edges of this graph.
+     *
+     * @param loops Loops
+     * @param allParts All parts
+     */
+    private void detectSectionContinues(List<Loop> loops, Set<GraphPart> allParts) {
+        Set<Loop> skippingLoops = new HashSet<>();
+        for (GraphPart part : allParts) {
+            for (int ip = Math.max(part.start, 0); ip <= part.end && ip < code.size(); ip++) {
+                Action action = (Action) code.get(ip);
+                if (action.isIgnored() || !(action instanceof ActionWith || action instanceof ActionTry)) {
+                    continue;
+                }
+                long endAddress = ActionOuterJumps.getEndAddress(action);
+                int endIp = code.adr2pos(endAddress, true);
+                for (long address : ActionOuterJumps.getTargets(action, getGraphCode().getActions(), ip + 1, endIp)) {
+                    GraphPart target = searchPart(code.adr2pos(address, true), allParts);
+                    if (target == null) {
+                        continue;
+                    }
+                    for (Loop loop : loops) {
+                        if (!loop.loopBody.contains(part)) {
+                            continue;
+                        }
+                        if (loop.loopContinue == target) {
+                            // This jump skips the detected precontinue
+                            loop.loopPreContinue = null;
+                            skippingLoops.add(loop);
+                        } else if (loop.loopBody.contains(target)
+                                && !skippingLoops.contains(loop) && isPassedBeforeContinue(loop, target)) {
+                            loop.loopPreContinue = target;
+                        }
+                    }
+                }
+                ip = endIp - 1;
+            }
+        }
+    }
+
+    /**
+     * Checks whether every iteration of a loop passes the part.
+     */
+    private boolean isPassedBeforeContinue(Loop loop, GraphPart part) {
+        Set<GraphPart> visited = new HashSet<>();
+        List<GraphPart> pending = new ArrayList<>();
+        pending.add(loop.loopContinue);
+        while (!pending.isEmpty()) {
+            for (GraphPart next : pending.remove(pending.size() - 1).nextParts) {
+                if (next == loop.loopContinue) {
+                    return false;
+                }
+                if (next != part && loop.loopBody.contains(next) && visited.add(next)) {
+                    pending.add(next);
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Finds the loop which is continued or left by a jump to the address.
+     *
+     * @param address Address
+     * @return Loop target or null
+     */
+    ActionOuterJumps.Target getLoopTarget(long address) {
+        if (outerJumps != null && outerJumps.getPosition(address) != null) {
+            return outerJumps.getLoopTargets().get(address);
+        }
+        int ip = code.adr2pos(address, true);
+        int enumerationEnd = getEnumerationEnd(ip);
+        for (int i = activeLoops.size() - 1; i >= 0; i--) {
+            Loop loop = activeLoops.get(i);
+            if (loop.phase != 1) {
+                continue;
+            }
+            if (loop.loopBreak != null && (loop.loopBreak.start == ip || loop.loopBreak.start == enumerationEnd)) {
+                return new ActionOuterJumps.Target(loop.id, false);
+            }
+            if ((loop.loopPreContinue != null && loop.loopPreContinue.start == ip)
+                    || (loop.loopContinue != null && loop.loopContinue.start == ip)) {
+                return new ActionOuterJumps.Target(loop.id, true);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Checks whether a jump to the address only ends this with/try section,
+     * because the loops which enclose it are not completely detected yet.
+     *
+     * @param address Address
+     * @return True if so
+     */
+    boolean isUndetectedLoopTarget(long address) {
+        return outerJumps != null && outerJumps.getPosition(address) != null && !outerJumps.getLoopTargets().containsKey(address);
+    }
+
+    /**
+     * Gets position after the loop which removes the remaining names of for..in
+     * from the stack. A break of for..in jumps to that loop.
+     *
+     * @param ip Position
+     * @return Position or -1 when there is no such loop
+     */
+    private int getEnumerationEnd(int ip) {
+        if (ip < 0 || ip + 3 >= code.size()) {
+            return -1;
+        }
+        GraphSourceItem push = code.get(ip);
+        GraphSourceItem equals = code.get(ip + 1);
+        GraphSourceItem branch = code.get(ip + 3);
+        if (push instanceof ActionPush && ((ActionPush) push).values.size() == 1 && ((ActionPush) push).values.get(0) == Null.INSTANCE
+                && (equals instanceof ActionEquals || equals instanceof ActionEquals2)
+                && code.get(ip + 2) instanceof ActionNot
+                && branch instanceof ActionIf && ((ActionIf) branch).getTargetAddress() == code.pos2adr(ip)) {
+            return ip + 4;
+        }
+        return -1;
+    }
+
+    /**
+     * Gets first loop id which is not used by this graph.
+     *
+     * @return Loop id
+     */
+    long getNextLoopId() {
+        long result = 0;
+        for (Loop loop : activeLoops) {
+            result = Math.max(result, loop.id + 1);
+        }
+        return result;
     }
 
     public boolean doesNeedUninitializedClassFieldsDetection() {
@@ -381,23 +548,23 @@ public class ActionGraph extends Graph {
     public static List<GraphTargetItem> translateViaGraph(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage) throws InterruptedException {
         return translateViaGraph(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, secondPassData,
                 insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path,
-                charset, startIp, registerUsage, code);
+                charset, startIp, registerUsage, code, null);
     }    
    
     
-    static List<GraphTargetItem> translateViaGraph(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage, List<Action> completeCode) throws InterruptedException {
+    static List<GraphTargetItem> translateViaGraph(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage, List<Action> completeCode, ActionOuterJumps outerJumps) throws InterruptedException {
         return translateViaGraph(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, secondPassData,
                 insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path,
-                charset, startIp, registerUsage, completeCode, registerUsage != null);
+                charset, startIp, registerUsage, completeCode, registerUsage != null, outerJumps);
     }
 
-    private static List<GraphTargetItem> translateViaGraph(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage, List<Action> completeCode, boolean sharesOperandStack) throws InterruptedException {
+    private static List<GraphTargetItem> translateViaGraph(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage, List<Action> completeCode, boolean sharesOperandStack, ActionOuterJumps outerJumps) throws InterruptedException {
         ActionSecondPassContext context = ActionSecondPassContext.current();
         if (context != null && secondPassData == null) {
             ActionSecondPassContext.GraphKey key = context.getKey(code, startIp, path);
             if (context.isCollecting()) {
                 try {
-                    return translateViaGraphOnce(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, null, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage, completeCode, sharesOperandStack);
+                    return translateViaGraphOnce(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, null, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage, completeCode, sharesOperandStack, outerJumps);
                 } catch (SecondPassException spe) {
                     context.put(key, spe.getData());
                     return spe.getFirstPassResult();
@@ -410,7 +577,7 @@ public class ActionGraph extends Graph {
                 HashMap<String, GraphTargetItem> functionsBackup = new LinkedHashMap<>(functions);
                 context.startCollecting();
                 try {
-                    translateViaGraph(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, null, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage, completeCode, sharesOperandStack);
+                    translateViaGraph(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, null, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage, completeCode, sharesOperandStack, outerJumps);
                 } finally {
                     context.startRendering();
                 }
@@ -423,7 +590,7 @@ public class ActionGraph extends Graph {
             secondPassData = collectedData;
         }
 
-        return translateViaGraphOnce(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, secondPassData, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage, completeCode, sharesOperandStack);
+        return translateViaGraphOnce(usedDeobfuscations, needsUninitializedClassFieldsDetection, uninitializedClassTraits, secondPassData, insideDoInitAction, insideFunction, registerNames, variables, functions, code, version, staticOperation, path, charset, startIp, registerUsage, completeCode, sharesOperandStack, outerJumps);
     }
     
     /**
@@ -435,14 +602,15 @@ public class ActionGraph extends Graph {
             HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions,
             List<Action> code, int version, int staticOperation, String path, String charset) throws InterruptedException {
         return translateViaGraph(usedDeobfuscations, false, uninitializedClassTraits, secondPassData, insideDoInitAction, true,
-                registerNames, variables, functions, code, version, staticOperation, path, charset, 0, null, code, true);
+                registerNames, variables, functions, code, version, staticOperation, path, charset, 0, null, code, true, null);
     }
 
-    private static List<GraphTargetItem> translateViaGraphOnce(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage, List<Action> completeCode, boolean sharesOperandStack) throws InterruptedException {
+    private static List<GraphTargetItem> translateViaGraphOnce(Set<String> usedDeobfuscations, boolean needsUninitializedClassFieldsDetection, Map<String, Map<String, Trait>> uninitializedClassTraits, SecondPassData secondPassData, boolean insideDoInitAction, boolean insideFunction, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, List<Action> code, int version, int staticOperation, String path, String charset, int startIp, ActionRegisterUsage registerUsage, List<Action> completeCode, boolean sharesOperandStack, ActionOuterJumps outerJumps) throws InterruptedException {
         ActionGraph g = new ActionGraph(needsUninitializedClassFieldsDetection, uninitializedClassTraits, path, insideDoInitAction, insideFunction, code, registerNames, variables, functions, version, charset, startIp);
         g.getGraphCode().setCompleteActions(completeCode);
         g.registerUsage = registerUsage;
         g.sharesOperandStack = sharesOperandStack;
+        g.setOuterJumps(outerJumps);
         ActionLocalData localData = new ActionLocalData(secondPassData, insideDoInitAction, registerNames, uninitializedClassTraits, usedDeobfuscations, new ArrayList<>(), new ArrayList<>());
         g.init(localData);
         return g.translate(localData, staticOperation, path);
