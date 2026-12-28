@@ -226,7 +226,7 @@ public class TryActionItem extends ActionItem implements Block {
     public List<BreakItem> getBreaks() {
         List<BreakItem> ret = new ArrayList<>();
         for (GraphTargetItem ti : tryCommands) {
-            if (ti instanceof ContinueItem) {
+            if (ti instanceof BreakItem) {
                 ret.add((BreakItem) ti);
             }
             if (ti instanceof Block) {
@@ -245,7 +245,7 @@ public class TryActionItem extends ActionItem implements Block {
         }
         for (List<GraphTargetItem> commands : catchCommands) {
             for (GraphTargetItem ti : commands) {
-                if (ti instanceof ContinueItem) {
+                if (ti instanceof BreakItem) {
                     ret.add((BreakItem) ti);
                 }
                 if (ti instanceof Block) {

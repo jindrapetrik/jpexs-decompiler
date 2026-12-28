@@ -140,6 +140,38 @@ public class ActionScript2GraphTest {
         return writer.toString().trim().replace("\r\n", "\n");
     }
 
+    @DataProvider(name = "sectionsInLoops")
+    public Object[][] sectionsInLoops() {
+        String jumps = "if(b)\n      {\n         break;\n      }\n      if(c)\n      {\n         continue;\n      }\n      g();\n   }\n";
+        String tryBody = "   try\n   {\n      " + jumps;
+        String catchBody = "   catch(e)\n   {\n      " + jumps;
+        List<Object[]> result = new ArrayList<>();
+        for (String body : new String[]{
+            tryBody + catchBody,
+            "   try\n   {\n      g();\n   }\n" + catchBody,
+            tryBody + "   finally\n   {\n      h();\n   }\n",
+            tryBody + catchBody + tryBody + catchBody,
+            "   with(o)\n   {\n      " + jumps,
+            "   if(d)\n   {\n      break;\n   }\n" + tryBody + catchBody
+        }) {
+            result.add(new Object[]{"while(a)\n{\n" + body + "   k();\n}"});
+            result.add(new Object[]{"while(a++ < 3)\n{\n" + body + "   k();\n}"});
+            result.add(new Object[]{"do\n{\n" + body + "   k();\n}\nwhile(a++ < 3);"});
+            result.add(new Object[]{"for(; a < 3; a++)\n{\n" + body + "   k();\n}"});
+            result.add(new Object[]{"for(var a in o)\n{\n" + body + "   k();\n}"});
+        }
+        result.add(new Object[]{"while(a)\n{\n   try\n   {\n      try\n      {\n         if(b)\n         {\n            break;\n         }\n"
+            + "         if(c)\n         {\n            continue;\n         }\n         g();\n      }\n      catch(e)\n      {\n         h();\n      }\n"
+            + "      while(d)\n      {\n         try\n         {\n            if(b)\n            {\n               break;\n            }\n            g();\n         }\n"
+            + "         catch(e)\n         {\n            continue;\n         }\n         h();\n      }\n      k();\n   }\n   catch(e)\n   {\n      break;\n   }\n   k();\n}"});
+        return result.toArray(new Object[0][]);
+    }
+
+    @Test(dataProvider = "sectionsInLoops")
+    public void testBreakAndContinueInsideTryAndWith(String source) throws Exception {
+        Assert.assertEquals(compileAndDecompile(source), source);
+    }
+
     @DataProvider(name = "dynamicCharacterCodeNames")
     public Object[][] dynamicCharacterCodeNames() {
         return new Object[][]{
