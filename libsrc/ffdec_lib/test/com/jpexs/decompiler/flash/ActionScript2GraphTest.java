@@ -126,6 +126,32 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result), result);
     }
 
+    @DataProvider(name = "numberMemberObjects")
+    public Object[][] numberMemberObjects() {
+        return new Object[][]{
+            {"a = (2.0).x;", "a = (2).x;"},
+            {"a = (-1.5).x;", "a = (-1.5).x;"},
+            {"a = (1.5).toString(2);", "a = 1.5.toString(2);"},
+            {"a = (-1.5).toString();", "a = (-1.5).toString();"},
+            {"a = (-1e21).x;", "a = (-1e+21).x;"},
+            {"(2.0).x = b;", "(2).x = b;"}
+        };
+    }
+
+    @Test(dataProvider = "numberMemberObjects")
+    public void testNumberBeforeMemberAccessKeepsParentheses(String source, String expected) throws Exception {
+        String result = compileAndDecompile(source);
+        Assert.assertEquals(result, expected);
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
+    @Test
+    public void testFloatBeforeMemberAccessKeepsParentheses() throws Exception {
+        String result = decompilePcode("Push \"a\", 2.0f, \"x\"\nGetMember\nSetVariable\n");
+        Assert.assertEquals(result, "a = (2).x;");
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
     private String decompile(SWF swf, ASMSource tag, List<Action> compiledActions) throws Exception {
         return decompile(swf, tag, compiledActions, 1);
     }
