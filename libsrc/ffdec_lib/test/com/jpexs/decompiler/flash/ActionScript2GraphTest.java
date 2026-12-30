@@ -106,6 +106,27 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result), result);
     }
 
+    @DataProvider(name = "negatedOperands")
+    public Object[][] negatedOperands() {
+        return new Object[][]{
+            {"a = -(b * c);", "a = - (b * c);"},
+            {"a = -(b / c);", "a = - (b / c);"},
+            {"a = -(b % c);", "a = - (b % c);"},
+            {"a = 0 - b * c;", "a = - (b * c);"},
+            {"a = -(b + c);", "a = - (b + c);"},
+            {"a = -b * c;", "a = (- b) * c;"},
+            {"a = -b.c;", "a = - b.c;"},
+            {"a = -!b;", "a = - !b;"}
+        };
+    }
+
+    @Test(dataProvider = "negatedOperands")
+    public void testNegatedOperandKeepsParentheses(String source, String expected) throws Exception {
+        String result = compileAndDecompile(source);
+        Assert.assertEquals(result, expected);
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
     @DataProvider(name = "booleanRightOperands")
     public Object[][] booleanRightOperands() {
         return new Object[][]{
