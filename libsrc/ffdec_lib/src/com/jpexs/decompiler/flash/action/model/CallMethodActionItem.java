@@ -102,8 +102,7 @@ public class CallMethodActionItem extends ActionItem {
                 if (As2ClassMemberScope.canShorten(scriptObject, methodName, localData)) {
                     methodName.toStringNoQuotes(writer, localData);
                 } else {
-                    if (scriptObject.getPrecedence() > this.precedence
-                            || ((scriptObject instanceof DirectValueActionItem) && (((DirectValueActionItem) scriptObject).value instanceof Long))) {
+                    if (scriptObject.getPrecedence() > this.precedence || isNumberNeedingParentheses(scriptObject)) {
                         writer.append("(");
                         scriptObject.toString(writer, localData);
                         writer.append(")");

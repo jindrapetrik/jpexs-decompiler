@@ -111,6 +111,27 @@ public abstract class ActionItem extends GraphTargetItem implements Serializable
     }
 
     /**
+     * Checks whether the item is a number which needs parentheses before a
+     * member access. 2.x or -1.5.x would not parse back, 1.5.x does.
+     * @param item Item
+     * @return True when the item needs parentheses
+     */
+    protected static boolean isNumberNeedingParentheses(GraphTargetItem item) {
+        if (!(item instanceof DirectValueActionItem)) {
+            return false;
+        }
+        Object value = ((DirectValueActionItem) item).value;
+        if (value instanceof Long) {
+            return true;
+        }
+        if ((value instanceof Double) || (value instanceof Float)) {
+            double d = ((Number) value).doubleValue();
+            return d < 0 || (!Double.isInfinite(d) && d == Math.rint(d));
+        }
+        return false;
+    }
+
+    /**
      * Appends an object whose member is accessed, in parentheses when needed.
      * @param object Object
      * @param localData Local data
@@ -119,8 +140,7 @@ public abstract class ActionItem extends GraphTargetItem implements Serializable
      * @throws InterruptedException On interrupt
      */
     protected GraphTextWriter appendMemberObject(GraphTargetItem object, LocalData localData, GraphTextWriter writer) throws InterruptedException {
-        boolean parentheses = object.getPrecedence() > PRECEDENCE_PRIMARY
-                || ((object instanceof DirectValueActionItem) && (((DirectValueActionItem) object).value instanceof Long));
+        boolean parentheses = object.getPrecedence() > PRECEDENCE_PRIMARY || isNumberNeedingParentheses(object);
         if (parentheses) {
             writer.append("(");
         }
