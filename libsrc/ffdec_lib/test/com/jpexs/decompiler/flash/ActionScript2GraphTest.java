@@ -127,6 +127,35 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result), result);
     }
 
+    @DataProvider(name = "newMethodReceivers")
+    public Object[][] newMethodReceivers() {
+        return new Object[][]{
+            {"a = new (getRegistry()).Widget();", "a = new (getRegistry()).Widget();"},
+            {"a = new (app.registry()).Widget(1);", "a = new (app.registry()).Widget(1);"},
+            {"a = new (getRegistry().ui).Widget();", "a = new (getRegistry().ui).Widget();"},
+            {"a = new (f().g().h()).W();", "a = new (f().g().h()).W();"},
+            {"a = new (this.m()).W();", "a = new (this.m()).W();"},
+            {"a = new (f(new A())).W();", "a = new (f(new A())).W();"},
+            {"a = new (f())[n]();", "a = new (f())[n]();"},
+            {"a = new (new A().b()).W();", "a = new (new A().b()).W();"},
+            {"a = new (new (f()).A()).W();", "a = new new (f()).A().W();"},
+            {"a = new pkg.Widget();", "a = new pkg.Widget();"},
+            {"a = new list[0].Widget();", "a = new list[0].Widget();"},
+            {"a = new new Factory().Item();", "a = new new Factory().Item();"},
+            {"a = new Registry().create();", "a = new Registry().create();"},
+            {"a = new String(x).W();", "a = new String(x).W();"},
+            {"a = new random(5).W();", "a = new random(5).W();"},
+            {"a = new a.b[f()].W();", "a = new a.b[f()].W();"}
+        };
+    }
+
+    @Test(dataProvider = "newMethodReceivers")
+    public void testNewMethodReceiverParentheses(String source, String expected) throws Exception {
+        String result = compileAndDecompile(source);
+        Assert.assertEquals(result, expected);
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
     @DataProvider(name = "booleanRightOperands")
     public Object[][] booleanRightOperands() {
         return new Object[][]{
