@@ -47,8 +47,8 @@ import java.io.FilenameFilter;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -270,7 +270,7 @@ public class ShapeImporter {
         File[] allFiles = shapesDir.listFiles(new FilenameFilter() {
             @Override
             public boolean accept(File dir, String name) {
-                String nameLower = name.toLowerCase();
+                String nameLower = name.toLowerCase(Locale.ROOT);
                 for (String ext : extensions) {
                     if (nameLower.endsWith("." + ext)) {
                         return true;
@@ -303,18 +303,7 @@ public class ShapeImporter {
                         }
                     }
                 }
-                existingFilesForShapeTag.sort(new Comparator<File>() {
-                    @Override
-                    public int compare(File o1, File o2) {
-                        String ext1 = o1.getName().substring(o1.getName().lastIndexOf(".") + 1);
-                        String ext2 = o2.getName().substring(o2.getName().lastIndexOf(".") + 1);
-                        int ret = extensions.indexOf(ext1) - extensions.indexOf(ext2);
-                        if (ret == 0) {
-                            return o1.getName().compareTo(o2.getName());
-                        }
-                        return ret;
-                    }
-                });
+                existingFilesForShapeTag.sort(TagImporter.byExtensionPriority(extensions));
 
                 if (existingFilesForShapeTag.isEmpty()) {
                     continue;

@@ -16,10 +16,23 @@
  */
 package com.jpexs.decompiler.flash.importers;
 
+import java.io.File;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
 /**
  * Tag importer.
  *
  * @author JPEXS
  */
 public class TagImporter {
+
+    static Comparator<File> byExtensionPriority(List<String> extensions) {
+        return Comparator.comparingInt((File file) -> {
+            String name = file.getName();
+            String extension = name.substring(name.lastIndexOf(".") + 1);
+            return extensions.indexOf(extension.toLowerCase(Locale.ROOT));
+        }).thenComparing(File::getName);
+    }
 }
