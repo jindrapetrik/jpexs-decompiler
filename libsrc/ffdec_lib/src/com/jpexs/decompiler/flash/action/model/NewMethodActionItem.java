@@ -84,6 +84,19 @@ public class NewMethodActionItem extends ActionItem {
         this.scriptObject = scriptObject;
     }
 
+    /**
+     * Checks whether the receiver is a call or a member of a call result.
+     *
+     * @return True if the receiver needs parentheses after new
+     */
+    private boolean isCallReceiver() {
+        GraphTargetItem object = scriptObject;
+        while (object instanceof GetMemberActionItem) {
+            object = ((GetMemberActionItem) object).object;
+        }
+        return object instanceof CallFunctionActionItem || object instanceof CallMethodActionItem;
+    }
+
     @Override
     public GraphTextWriter appendTo(GraphTextWriter writer, LocalData localData) throws InterruptedException {
         boolean blankMethod = false;
@@ -100,7 +113,15 @@ public class NewMethodActionItem extends ActionItem {
         if (As2ClassMemberScope.canShorten(scriptObject, methodName, localData)) {
             methodName.toStringNoQuotes(writer, localData);
         } else {
+            // Without parentheses, new f().W() parses as (new f()).W().
+            boolean parentheses = isCallReceiver();
+            if (parentheses) {
+                writer.append("(");
+            }
             appendMemberObject(scriptObject, localData, writer);
+            if (parentheses) {
+                writer.append(")");
+            }
             if (!blankMethod) {
                 if (methodName instanceof DirectValueActionItem) {
                     if (((DirectValueActionItem) methodName).value == Undefined.INSTANCE) {
