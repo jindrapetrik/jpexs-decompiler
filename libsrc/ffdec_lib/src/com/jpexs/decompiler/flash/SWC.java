@@ -80,7 +80,7 @@ public class SWC extends ZippedBundle {
                 } catch (Exception ex) {
                     //ignored
                 }
-                return;
+                break;
             }
         }
         zipFile.close();
