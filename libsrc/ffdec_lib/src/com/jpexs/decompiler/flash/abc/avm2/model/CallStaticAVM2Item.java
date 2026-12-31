@@ -71,7 +71,7 @@ public class CallStaticAVM2Item extends AVM2Item {
 
     @Override
     public GraphTextWriter appendTo(GraphTextWriter writer, LocalData localData) throws InterruptedException {
-        if (receiver.getPrecedence() > getPrecedence() || (receiver instanceof IntegerValueAVM2Item)) {
+        if (receiver.getPrecedence() > getPrecedence() || isNumberNeedingParentheses(receiver)) {
             writer.append("(");
             receiver.toString(writer, localData);
             writer.append(")");

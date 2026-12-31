@@ -269,6 +269,23 @@ public abstract class AVM2Item extends GraphTargetItem {
     }
 
     /**
+     * Checks whether the item is a number which needs parentheses before a
+     * member access. 2.x or -1.5.x would not parse back, 1.5.x does.
+     * @param item Item
+     * @return True when the item needs parentheses
+     */
+    protected static boolean isNumberNeedingParentheses(GraphTargetItem item) {
+        if (item instanceof IntegerValueAVM2Item) {
+            return true;
+        }
+        if (item instanceof DoubleValueAVM2Item) {
+            double d = ((DoubleValueAVM2Item) item).value;
+            return d < 0 || (!Double.isInfinite(d) && d == Math.rint(d));
+        }
+        return false;
+    }
+
+    /**
      * Formats property.
      * @param writer Writer
      * @param object Object
@@ -317,7 +334,7 @@ public abstract class AVM2Item extends GraphTargetItem {
         }
 
         if (!empty && object != null) {
-            if (object.getPrecedence() > PRECEDENCE_PRIMARY || (object instanceof IntegerValueAVM2Item)) {
+            if (object.getPrecedence() > PRECEDENCE_PRIMARY || isNumberNeedingParentheses(object)) {
                 writer.append("(");
                 object.toString(writer, localData);
                 writer.append(")");
