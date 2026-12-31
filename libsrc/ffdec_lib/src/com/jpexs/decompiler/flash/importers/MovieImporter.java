@@ -47,6 +47,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -73,7 +74,7 @@ public class MovieImporter {
         File[] allFiles = moviesDir.listFiles(new FilenameFilter() {
             @Override
             public boolean accept(File dir, String name) {
-                String nameLower = name.toLowerCase();
+                String nameLower = name.toLowerCase(Locale.ROOT);
                 for (String ext : extensions) {
                     if (nameLower.endsWith("." + ext)) {
                         return true;
@@ -106,18 +107,7 @@ public class MovieImporter {
                         }
                     }
                 }
-                existingFilesForMovieTag.sort(new Comparator<File>() {
-                    @Override
-                    public int compare(File o1, File o2) {
-                        String ext1 = o1.getName().substring(o1.getName().lastIndexOf(".") + 1);
-                        String ext2 = o2.getName().substring(o2.getName().lastIndexOf(".") + 1);
-                        int ret = extensions.indexOf(ext1) - extensions.indexOf(ext2);
-                        if (ret == 0) {
-                            return o1.getName().compareTo(o2.getName());
-                        }
-                        return ret;
-                    }
-                });
+                existingFilesForMovieTag.sort(TagImporter.byExtensionPriority(extensions));
 
                 if (existingFilesForMovieTag.isEmpty()) {
                     continue;
