@@ -2199,7 +2199,7 @@ public class Graph {
                                             }
                                         }
 
-                                        if (found) {
+                                        if (found && !hasContinue(loopItem.commands, loopItem.loop.id)) {
                                             loopItem.commands.remove(loopItem.commands.size() - 1);
                                             GraphTargetItem expressionSingle = ifi.expression;
                                             if (inverted) {
@@ -4537,6 +4537,19 @@ public class Graph {
     }
 
     /**
+     * Checks whether commands contain a continue of the loop.
+     *
+     * @param commands List of GraphTargetItems
+     * @param loopId Loop id
+     * @return True if there is a continue of the loop
+     */
+    private boolean hasContinue(List<GraphTargetItem> commands, long loopId) {
+        List<List<GraphTargetItem>> continueCommands = new ArrayList<>();
+        getContinuesCommands(commands, continueCommands, loopId);
+        return !continueCommands.isEmpty();
+    }
+
+    /**
      * Get next parts of a part. Can be overridden to provide custom behavior.
      *
      * @param localData Local data
@@ -6094,7 +6107,9 @@ public class Graph {
         }
 
         //Loop with condition at the end (Do..While)
-        if (!loopLocalData.loopTypeFound && (!loopLocalData.loopItem.commands.isEmpty())) {
+        //A continue here jumps to the start of the body, in do..while it would evaluate the condition.
+        if (!loopLocalData.loopTypeFound && (!loopLocalData.loopItem.commands.isEmpty())
+                && !hasContinue(loopLocalData.loopItem.commands.subList(0, loopLocalData.loopItem.commands.size() - 1), loopLocalData.currentLoop.id)) {
             if (loopLocalData.loopItem.commands.get(loopLocalData.loopItem.commands.size() - 1) instanceof IfItem) {
                 IfItem ifi = (IfItem) loopLocalData.loopItem.commands.get(loopLocalData.loopItem.commands.size() - 1);
                 List<GraphTargetItem> bodyBranch = null;
