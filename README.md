@@ -120,9 +120,12 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) for details on our code of conduc
 
 ## Versioning
 
-Versions are in format `x.y.z`, for example `9.1.2`.
+Versions are in the format `yy.x.z`, for example `26.1.2`.
 For the versions available, see the [tags on this repository](https://github.com/jindrapetrik/jpexs-decompiler/tags).
-We try to use semantic versioning.
+
+* `yy` = year of release
+* `x` = version containing new features
+* `z` = patch including bug fixes
 
 Nightly builds have additional suffix `_nightlyN` where `N` is number which increments with every (automatic) nightly release
 and does not depend on the `x.y.z` numbers. (This means nightly number is *NOT* reset to 0 when releasing stable)

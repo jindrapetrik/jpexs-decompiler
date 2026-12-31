@@ -140,11 +140,13 @@ $major = (int) $matches["major"];
 $minor = (int) $matches["minor"];
 $patch = (int) $matches["patch"];
 
-if ($has_breaking_change) {
-    $major++;
+$current_year = (int) date("y");
+
+if ($current_year > $major) {
+    $major = $current_year;
     $minor = 0;
     $patch = 0;
-} else if (count($changelog["feat"]) > 0) {
+} else if ($has_breaking_change || count($changelog["feat"]) > 0) {
     $minor++;
     $patch = 0;
 } else if (count($changelog["fix"]) > 0 || count($changelog["perf"]) > 0) {
