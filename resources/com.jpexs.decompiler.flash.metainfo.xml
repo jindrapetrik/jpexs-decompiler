@@ -67,6 +67,112 @@
 		</screenshot>
 	</screenshots>
 	<releases>
+		<release version="26.7.0" date="2026-12-31">
+			<description>
+				<p>Features</p>
+				<ul>
+					<li>add restore and maximize Linux title bar drags (PR326)</li>
+					<li>as: use temp variables instead of push/pop where possible (#2528)</li>
+					<li>add copy path context menu on search results</li>
+					<li>add copy path to as3 script headers and tag tree context menus</li>
+					<li>as3: generate namespace aliases for conflicting member names</li>
+					<li>preserve original SWF bytes when opening loaded SWFs during playback</li>
+					<li>use modified open SWFs when loading during playback</li>
+					<li>as: detect counted for loops from while loops</li>
+					<li>switch appimage to a sharun one (PR328)</li>
+					<li>add variable truetype font controls to the font embedding dialog (PR338)</li>
+					<li>package command-line tools as a separate release zip (PR339)</li>
+					<li>add year-based versioning</li>
+				</ul>
+				<p>Bug Fixes</p>
+				<ul>
+					<li>as: preserve switch fallthrough chains inside loops (#2486)</li>
+					<li>as1/2: recognize repeated statement sequences in legacy short-circuit expressions (#2486)</li>
+					<li>as1/2 editor: repeat short-circuit operands instead of pushduplicate in swf 4</li>
+					<li>as2: ignore discarded literals to preserve class initializer detection (#2486)</li>
+					<li>as1/2: preserve stack-only deobfuscation results before costly initialization (#2486)</li>
+					<li>as3: resolve wildcard vector element types correctly (#2486)</li>
+					<li>as1/2: detect register save and restore sequences split by jumps (#2486)</li>
+					<li>as: structure shared conditional tails with statements before jumps (#2486)</li>
+					<li>as1/2: preserve jumps beyond function boundaries during deobfuscation (#2486)</li>
+					<li>as1/2: detect shuffled register restoration in void functions (#2486)</li>
+					<li>as: structure nested conditional tails without duplicating shared code (#2486)</li>
+					<li>as1/2: preserve stack pushes across try and with subgraphs (#2486)</li>
+					<li>as: preserve branch constant pools and prevent decompilation timeouts (#2486)</li>
+					<li>as1/2: avoid evaluating dynamic variable names at decompile time (#2486)</li>
+					<li>as3: preserve partial decompilation for invalid multiname operands (#2486)</li>
+					<li>as1/2: handle try with empty exception name (#2486)</li>
+					<li>as1/2: recognize frame-loaded stack checks with else branches (#2486)</li>
+					<li>as3: recognize enumeration loops after switch break cleanup (#2486)</li>
+					<li>as: recognize shared loop exits through cleanup blocks (#2486)</li>
+					<li>as: respect case boundaries when selecting switch tails (#2486)</li>
+					<li>as: preserve implicit loop completion when selecting shared exits (#2486)</li>
+					<li>as: flatten constant branches before tracking loop header indices (#2486)</li>
+					<li>as2: check the closing brace of a class in the simple parser (PR322)</li>
+					<li>as1/2: fix class curly close, on initialize/construct in simple parser (PR323)</li>
+					<li>remove offering swf profiles on swf load (#2486)</li>
+					<li>as1/2: handle nested function bodies extending beyond parent bounds (#2486)</li>
+					<li>as: recognize loop break targets behind jump chains (#2486)</li>
+					<li>as1/2: compare float-encoded values numerically during deobfuscation (#2794)</li>
+					<li>fix mxmlc executable path on Linux (PR325)</li>
+					<li>parse modern java version output (PR327)</li>
+					<li>fix tree text antialiasing (PR324)</li>
+					<li>as1/2: use undefined in case of pop on empty stack (#2486)</li>
+					<li>as: inline simple stack values when safe (#2486)</li>
+					<li>as3: preserve runtime property checks during simplification</li>
+					<li>as3: avoid counting pops twice when reading a local (#2486)</li>
+					<li>as3: recognize static field initialization on newly bound classes (#2486)</li>
+					<li>as3: resolve class register aliases and promote static field initializers (#2486)</li>
+					<li>as3: recognize class bindings through stack temporaries and preserve repeated static writes (#2486)</li>
+					<li>as3: inline stable property lookups in constructors (#2486)</li>
+					<li>fix pinned class restoration for names containing pipes</li>
+					<li>fix loaded SWF response matching during repeated playback</li>
+					<li>as3: fix NaN and Infinity values (#2795)</li>
+					<li>fix scale nullpointer when exiting</li>
+					<li>fix no other files to link always visible</li>
+					<li>fix tween creation after clearing an intermediate keyframe (#2799)</li>
+					<li>as1/2: fix on and onClipEvent handler decompilation and compilation (#2802)</li>
+					<li>improve AppImage packaging and slim runtime (PR329)</li>
+					<li>as1/2: keep parentheses around an object before a member access (PR330)</li>
+					<li>keep parentheses in the condition of a ternary operator (PR331)</li>
+					<li>as3: keep an assignment inside the branch of &amp;&amp; and ?: (PR332)</li>
+					<li>as1/2: store the switched value when default is the first label (PR333)</li>
+					<li>as3: keep two minus signs apart (PR334)</li>
+					<li>as: keep the control flow of a switch inside a loop (PR335)</li>
+					<li>as3 editor: compile try, catch and finally to valid code (PR336)</li>
+					<li>as3 editor: read NaN and Infinity as names (PR337)</li>
+					<li>font embed: use non-zero winding rule</li>
+					<li>as3: keep the code after try..finally (PR340)</li>
+					<li>as3 editor: look up members and locals before package names (PR341)</li>
+					<li>as3 editor: compile classes of one script that extend each other (PR342)</li>
+					<li>as1/2 editor: compile var statements with more variables (PR343)</li>
+					<li>as: keep || false and &amp;&amp; true after non-boolean values (PR344)</li>
+					<li>as1/2: keep break and continue inside try and with in loops (PR345)</li>
+					<li>as1/2: keep parentheses around numbers before a member access (PR346)</li>
+					<li>as1/2: keep parentheses around a negated multiplication (PR347)</li>
+					<li>as1/2: keep parentheses around a call used as the object of new (PR348)</li>
+					<li>as3 export: keep embedded image names consistent (PR349)</li>
+					<li>bulk import: respect extension priority for mixed case files (PR350)</li>
+				</ul>
+				<p>Performance Improvements</p>
+				<ul>
+					<li>as1/2: speed up literal hashing and deobfuscation reachability checks (#2486)</li>
+					<li>as1/2: skip unreachable boolean branches while reading bytecode (#2486)</li>
+					<li>as3: simplify only the duplicated stack value during deobfuscation (#2486)</li>
+					<li>as3: avoid quadratic processing of large xml literals (#2486)</li>
+					<li>as1/2: avoid repeated jump retargeting when removing unreachable actions (#2486)</li>
+					<li>as3: ignore discarded jump targets during batch instruction removal</li>
+					<li>as3: skip redundant register speculation across unconditional jumps (#2486)</li>
+					<li>as1/2: skip redundant simulation of constructor argument suffixes (#2486)</li>
+					<li>as: reduce switch reachability checks and visited-set allocations (#2486)</li>
+					<li>logging of tag reading errors is optional and off by default (#2486)</li>
+					<li>as: cache shared duplicate expression results during evaluation (#2486)</li>
+					<li>as1/2: avoid repeated interpretation of nested literals (#2486)</li>
+					<li>as1/2: skip redundant interpretation of terminal literal assignments (#2486)</li>
+					<li>as3: batch removal of redundant push/pop pairs and zero jumps (#2486)</li>
+				</ul>
+			</description>
+		</release>
 		<release version="26.6.0" date="2026-11-27">
 			<description>
 				<p>Features</p>

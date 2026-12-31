@@ -1,6 +1,106 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [26.7.0] - 2026-12-31
+### Features
+- add restore and maximize Linux title bar drags ([PR326])
+- as: use temp variables instead of push/pop where possible ([#2528])
+- add copy path context menu on search results
+- add copy path to as3 script headers and tag tree context menus
+- as3: generate namespace aliases for conflicting member names
+- preserve original SWF bytes when opening loaded SWFs during playback
+- use modified open SWFs when loading during playback
+- as: detect counted for loops from while loops
+- switch appimage to a sharun one ([PR328])
+- add variable truetype font controls to the font embedding dialog ([PR338])
+- package command-line tools as a separate release zip ([PR339])
+- add year-based versioning
+
+### Bug Fixes
+- as: preserve switch fallthrough chains inside loops ([#2486])
+- as1/2: recognize repeated statement sequences in legacy short-circuit expressions ([#2486])
+- as1/2 editor: repeat short-circuit operands instead of pushduplicate in swf 4
+- as2: ignore discarded literals to preserve class initializer detection ([#2486])
+- as1/2: preserve stack-only deobfuscation results before costly initialization ([#2486])
+- as3: resolve wildcard vector element types correctly ([#2486])
+- as1/2: detect register save and restore sequences split by jumps ([#2486])
+- as: structure shared conditional tails with statements before jumps ([#2486])
+- as1/2: preserve jumps beyond function boundaries during deobfuscation ([#2486])
+- as1/2: detect shuffled register restoration in void functions ([#2486])
+- as: structure nested conditional tails without duplicating shared code ([#2486])
+- as1/2: preserve stack pushes across try and with subgraphs ([#2486])
+- as: preserve branch constant pools and prevent decompilation timeouts ([#2486])
+- as1/2: avoid evaluating dynamic variable names at decompile time ([#2486])
+- as3: preserve partial decompilation for invalid multiname operands ([#2486])
+- as1/2: handle try with empty exception name ([#2486])
+- as1/2: recognize frame-loaded stack checks with else branches ([#2486])
+- as3: recognize enumeration loops after switch break cleanup ([#2486])
+- as: recognize shared loop exits through cleanup blocks ([#2486])
+- as: respect case boundaries when selecting switch tails ([#2486])
+- as: preserve implicit loop completion when selecting shared exits ([#2486])
+- as: flatten constant branches before tracking loop header indices ([#2486])
+- as2: check the closing brace of a class in the simple parser ([PR322])
+- as1/2: fix class curly close, on initialize/construct in simple parser ([PR323])
+- remove offering swf profiles on swf load ([#2486])
+- as1/2: handle nested function bodies extending beyond parent bounds ([#2486])
+- as: recognize loop break targets behind jump chains ([#2486])
+- as1/2: compare float-encoded values numerically during deobfuscation ([#2794])
+- fix mxmlc executable path on Linux ([PR325])
+- parse modern java version output ([PR327])
+- fix tree text antialiasing ([PR324])
+- as1/2: use undefined in case of pop on empty stack ([#2486])
+- as: inline simple stack values when safe ([#2486])
+- as3: preserve runtime property checks during simplification
+- as3: avoid counting pops twice when reading a local ([#2486])
+- as3: recognize static field initialization on newly bound classes ([#2486])
+- as3: resolve class register aliases and promote static field initializers ([#2486])
+- as3: recognize class bindings through stack temporaries and preserve repeated static writes ([#2486])
+- as3: inline stable property lookups in constructors ([#2486])
+- fix pinned class restoration for names containing pipes
+- fix loaded SWF response matching during repeated playback
+- as3: fix NaN and Infinity values ([#2795])
+- fix scale nullpointer when exiting
+- fix no other files to link always visible
+- fix tween creation after clearing an intermediate keyframe ([#2799])
+- as1/2: fix on and onClipEvent handler decompilation and compilation ([#2802])
+- improve AppImage packaging and slim runtime ([PR329])
+- as1/2: keep parentheses around an object before a member access ([PR330])
+- keep parentheses in the condition of a ternary operator ([PR331])
+- as3: keep an assignment inside the branch of && and ?: ([PR332])
+- as1/2: store the switched value when default is the first label ([PR333])
+- as3: keep two minus signs apart ([PR334])
+- as: keep the control flow of a switch inside a loop ([PR335])
+- as3 editor: compile try, catch and finally to valid code ([PR336])
+- as3 editor: read NaN and Infinity as names ([PR337])
+- font embed: use non-zero winding rule
+- as3: keep the code after try..finally ([PR340])
+- as3 editor: look up members and locals before package names ([PR341])
+- as3 editor: compile classes of one script that extend each other ([PR342])
+- as1/2 editor: compile var statements with more variables ([PR343])
+- as: keep || false and && true after non-boolean values ([PR344])
+- as1/2: keep break and continue inside try and with in loops ([PR345])
+- as1/2: keep parentheses around numbers before a member access ([PR346])
+- as1/2: keep parentheses around a negated multiplication ([PR347])
+- as1/2: keep parentheses around a call used as the object of new ([PR348])
+- as3 export: keep embedded image names consistent ([PR349])
+- bulk import: respect extension priority for mixed case files ([PR350])
+
+### Performance Improvements
+- as1/2: speed up literal hashing and deobfuscation reachability checks ([#2486])
+- as1/2: skip unreachable boolean branches while reading bytecode ([#2486])
+- as3: simplify only the duplicated stack value during deobfuscation ([#2486])
+- as3: avoid quadratic processing of large xml literals ([#2486])
+- as1/2: avoid repeated jump retargeting when removing unreachable actions ([#2486])
+- as3: ignore discarded jump targets during batch instruction removal
+- as3: skip redundant register speculation across unconditional jumps ([#2486])
+- as1/2: skip redundant simulation of constructor argument suffixes ([#2486])
+- as: reduce switch reachability checks and visited-set allocations ([#2486])
+- logging of tag reading errors is optional and off by default ([#2486])
+- as: cache shared duplicate expression results during evaluation ([#2486])
+- as1/2: avoid repeated interpretation of nested literals ([#2486])
+- as1/2: skip redundant interpretation of terminal literal assignments ([#2486])
+- as3: batch removal of redundant push/pop pairs and zero jumps ([#2486])
+
 ## [26.6.0] - 2026-11-27
 ### Features
 - ai studio - experimental ([PR303])
@@ -4486,6 +4586,7 @@ Major version of SWF to XML export changed to 2.
 ### Added
 - Initial public release
 
+[26.7.0]: https://github.com/jindrapetrik/jpexs-decompiler/compare/version26.6.0...version26.7.0
 [26.6.0]: https://github.com/jindrapetrik/jpexs-decompiler/compare/version26.5.0...version26.6.0
 [26.5.0]: https://github.com/jindrapetrik/jpexs-decompiler/compare/version26.4.0...version26.5.0
 [26.4.0]: https://github.com/jindrapetrik/jpexs-decompiler/compare/version26.3.0...version26.4.0
@@ -4673,7 +4774,12 @@ Major version of SWF to XML export changed to 2.
 [alpha 9]: https://github.com/jindrapetrik/jpexs-decompiler/compare/alpha8...alpha9
 [alpha 8]: https://github.com/jindrapetrik/jpexs-decompiler/compare/alpha7...alpha8
 [alpha 7]: https://github.com/jindrapetrik/jpexs-decompiler/releases/tag/alpha7
+[#2528]: https://www.free-decompiler.com/flash/issues/2528
 [#2486]: https://www.free-decompiler.com/flash/issues/2486
+[#2794]: https://www.free-decompiler.com/flash/issues/2794
+[#2795]: https://www.free-decompiler.com/flash/issues/2795
+[#2799]: https://www.free-decompiler.com/flash/issues/2799
+[#2802]: https://www.free-decompiler.com/flash/issues/2802
 [#2786]: https://www.free-decompiler.com/flash/issues/2786
 [#2785]: https://www.free-decompiler.com/flash/issues/2785
 [#2788]: https://www.free-decompiler.com/flash/issues/2788
@@ -6071,6 +6177,35 @@ Major version of SWF to XML export changed to 2.
 [#32]: https://www.free-decompiler.com/flash/issues/32
 [#31]: https://www.free-decompiler.com/flash/issues/31
 [#27]: https://www.free-decompiler.com/flash/issues/27
+[PR326]: https://github.com/jindrapetrik/jpexs-decompiler/pull/326
+[PR328]: https://github.com/jindrapetrik/jpexs-decompiler/pull/328
+[PR338]: https://github.com/jindrapetrik/jpexs-decompiler/pull/338
+[PR339]: https://github.com/jindrapetrik/jpexs-decompiler/pull/339
+[PR322]: https://github.com/jindrapetrik/jpexs-decompiler/pull/322
+[PR323]: https://github.com/jindrapetrik/jpexs-decompiler/pull/323
+[PR325]: https://github.com/jindrapetrik/jpexs-decompiler/pull/325
+[PR327]: https://github.com/jindrapetrik/jpexs-decompiler/pull/327
+[PR324]: https://github.com/jindrapetrik/jpexs-decompiler/pull/324
+[PR329]: https://github.com/jindrapetrik/jpexs-decompiler/pull/329
+[PR330]: https://github.com/jindrapetrik/jpexs-decompiler/pull/330
+[PR331]: https://github.com/jindrapetrik/jpexs-decompiler/pull/331
+[PR332]: https://github.com/jindrapetrik/jpexs-decompiler/pull/332
+[PR333]: https://github.com/jindrapetrik/jpexs-decompiler/pull/333
+[PR334]: https://github.com/jindrapetrik/jpexs-decompiler/pull/334
+[PR335]: https://github.com/jindrapetrik/jpexs-decompiler/pull/335
+[PR336]: https://github.com/jindrapetrik/jpexs-decompiler/pull/336
+[PR337]: https://github.com/jindrapetrik/jpexs-decompiler/pull/337
+[PR340]: https://github.com/jindrapetrik/jpexs-decompiler/pull/340
+[PR341]: https://github.com/jindrapetrik/jpexs-decompiler/pull/341
+[PR342]: https://github.com/jindrapetrik/jpexs-decompiler/pull/342
+[PR343]: https://github.com/jindrapetrik/jpexs-decompiler/pull/343
+[PR344]: https://github.com/jindrapetrik/jpexs-decompiler/pull/344
+[PR345]: https://github.com/jindrapetrik/jpexs-decompiler/pull/345
+[PR346]: https://github.com/jindrapetrik/jpexs-decompiler/pull/346
+[PR347]: https://github.com/jindrapetrik/jpexs-decompiler/pull/347
+[PR348]: https://github.com/jindrapetrik/jpexs-decompiler/pull/348
+[PR349]: https://github.com/jindrapetrik/jpexs-decompiler/pull/349
+[PR350]: https://github.com/jindrapetrik/jpexs-decompiler/pull/350
 [PR303]: https://github.com/jindrapetrik/jpexs-decompiler/pull/303
 [PR319]: https://github.com/jindrapetrik/jpexs-decompiler/pull/319
 [PR299]: https://github.com/jindrapetrik/jpexs-decompiler/pull/299
