@@ -35,9 +35,9 @@ jobs:
         uses: Nexus-Mods/upload-action@v1.0.0-beta.11
         with:
           api_key: ${{ secrets.NEXUSMODS_API_KEY }}
-          file_group_id: 7255064
+          file_id: 7255064
           filename: "releases/ffdec_${{ steps.release.outputs.version }}.zip"
           version: ${{ steps.release.outputs.version }}
           display_name: "FFDec - Zipped"
-          file_category: main
+          category: main
           allow_mod_manager_download: false
