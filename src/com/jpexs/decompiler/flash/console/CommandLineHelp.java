@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -269,12 +270,11 @@ public class CommandLineHelp {
                 if (commandsSection) {
                     if (s.isEmpty()) {
                         if (itemName != null) {
-                            if (!commands.containsKey(itemName.toLowerCase())) {
-                                commands.put(itemName.toLowerCase(), new ArrayList<>());
-                            }
-                            commands.get(itemName.toLowerCase()).add(new Command(itemName, customSynopsis, arguments, header, descriptionBuffer.toString(), aliases));
+                            String key = itemName.toLowerCase(Locale.ENGLISH);
+                            commands.computeIfAbsent(key, k -> new ArrayList<>())
+                                    .add(new Command(itemName, customSynopsis, arguments, header, descriptionBuffer.toString(), aliases));
                             for (String alias : aliases) {
-                                aliasMap.put(alias.toLowerCase(), itemName.toLowerCase());
+                                aliasMap.put(alias.toLowerCase(Locale.ENGLISH), key);
                             }
                             itemName = null;
                             argumentsContinuation = false;
@@ -329,15 +329,16 @@ public class CommandLineHelp {
                                         }
                                     }
                                 } else {
-                                    if (!commands.containsKey(a.toLowerCase())) {
+                                    String key = a.toLowerCase(Locale.ENGLISH);
+                                    if (!commands.containsKey(key)) {
                                         throw new RuntimeException("Invalid command in applies to: " + a);
                                     }
-                                    for (Command c : commands.get(a.toLowerCase())) {
+                                    for (Command c : commands.get(key)) {
                                         c.addPreOption(opt);
                                     }
                                 }
                             }
-                            preOptions.put(itemName.toLowerCase(), opt);
+                            preOptions.put(itemName.toLowerCase(Locale.ENGLISH), opt);
                             itemName = null;
                         }
                     } else if (s.startsWith("-")) {
@@ -412,26 +413,23 @@ public class CommandLineHelp {
             out.println();
         } else {
 
-            if (aliasMap.containsKey("-" + filter)) {
-                filter = aliasMap.get("-" + filter).substring(1);
-            } else if (aliasMap.containsKey(filter)) {
-                filter = aliasMap.get(filter).substring(1);
-            }
+            String key = filter.toLowerCase(Locale.ENGLISH);
+            key = aliasMap.getOrDefault("-" + key, aliasMap.getOrDefault(key, "-" + key));
 
-            if (commands.containsKey("-" + filter.toLowerCase())) {
+            if (commands.containsKey(key)) {
                 boolean first = true;
-                for (Command c : commands.get("-" + filter.toLowerCase())) {
+                for (Command c : commands.get(key)) {
                     if (!first) {
                         out.println("@|bold,underline Alternative|@:\r\n");
                     }
                     out.println(c.getHelp(first, first));
                     first = false;
                 }
-            } else if (preOptions.containsKey("-" + filter.toLowerCase())) {
+            } else if (preOptions.containsKey(key)) {
                 out.println(getPreface(null, null));
                 out.println();
                 out.println("@|bold,underline Pre-option|@:");
-                out.println(preOptions.get("-" + filter.toLowerCase()).getHelp(true));
+                out.println(preOptions.get(key).getHelp(true));
             } else {
                 out.println("@|red Command or option with name -" + filter + " NOT FOUND.|@");
             }
