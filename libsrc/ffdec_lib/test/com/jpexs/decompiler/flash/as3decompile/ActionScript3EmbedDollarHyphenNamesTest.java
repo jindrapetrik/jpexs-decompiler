@@ -44,8 +44,8 @@ import org.testng.annotations.Test;
 
 /**
  * amxmlc [Embed] invents {@code name$md5-int} class names (illegal hyphen).
- * FFDec renames to the stem before {@code $} always — not tied to
- * "Deobfuscate identifiers", since these are compiler-generated, not obfuscated.
+ * FFDec renames to the stem before {@code $} always — not tied to "Deobfuscate
+ * identifiers", since these are compiler-generated, not obfuscated.
  */
 public class ActionScript3EmbedDollarHyphenNamesTest extends ActionScript3DecompileTestBase {
 

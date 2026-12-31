@@ -409,6 +409,7 @@ public abstract class Trait implements Cloneable, Serializable {
         String customNs = null;
         Map<String, DottedChain> generatedNamespaces = writer.getGeneratedNamespaces();
         NamespaceUses uses = new NamespaceUses(new ArrayList<>(), generatedNamespaces != null);
+        uses.aliases = writer.getNamespaceAliases();
         Reference<Integer> numberContextRef = new Reference<>(null);
 
         for (Trait trait : traits) {
@@ -726,7 +727,10 @@ public abstract class Trait implements Cloneable, Serializable {
         }
         Multiname m = getName(abc);
         if (m != null) {
-            DottedChain dc = abc.findCustomNsOfMultiname(m, classIndex, scriptIndex);
+            DottedChain dc = writer.getNamespaceAlias(m);
+            if (dc == null) {
+                dc = abc.findCustomNsOfMultiname(m, classIndex, scriptIndex);
+            }
             if (dc == null || dc.isEmpty()) {
                 dc = writer.getGeneratedNamespace(m, abc.constants);
             }

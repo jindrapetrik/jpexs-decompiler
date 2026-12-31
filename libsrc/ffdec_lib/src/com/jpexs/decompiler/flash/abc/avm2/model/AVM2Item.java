@@ -29,8 +29,10 @@ import com.jpexs.decompiler.flash.abc.avm2.model.clauses.ExceptionAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.parser.script.AVM2SourceGenerator;
 import com.jpexs.decompiler.flash.abc.types.MethodBody;
 import com.jpexs.decompiler.flash.abc.types.Multiname;
+import com.jpexs.decompiler.flash.abc.types.Namespace;
 import com.jpexs.decompiler.flash.abc.types.traits.Trait;
 import com.jpexs.decompiler.flash.abc.types.traits.TraitMethodGetterSetter;
+import com.jpexs.decompiler.flash.abc.types.traits.TraitSlotConst;
 import com.jpexs.decompiler.flash.abc.types.traits.Traits;
 import com.jpexs.decompiler.flash.configuration.Configuration;
 import com.jpexs.decompiler.flash.helpers.GraphTextWriter;
@@ -43,11 +45,13 @@ import com.jpexs.decompiler.graph.GraphTargetItem;
 import com.jpexs.decompiler.graph.SourceGenerator;
 import com.jpexs.decompiler.graph.TypeItem;
 import com.jpexs.decompiler.graph.model.LocalData;
+import com.jpexs.decompiler.graph.model.PopItem;
 import com.jpexs.helpers.Reference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -56,6 +60,48 @@ import java.util.Set;
  * @author JPEXS
  */
 public abstract class AVM2Item extends GraphTargetItem {
+
+    /**
+     * Whether a lexical name refers to a variable in this method's activation
+     * or an enclosing function's activation, rather than a class member.
+     */
+    protected static boolean isActivationLocal(Multiname name, LocalData localData) {
+        if (name == null || name.isAttribute() || name.name_index <= 0 || localData.callStack == null) {
+            return false;
+        }
+        Namespace ns = name.getSingleNamespace(localData.constantsAvm2);
+        if (ns == null) {
+            return false;
+        }
+        String identifier = localData.constantsAvm2.getString(name.name_index);
+        for (MethodBody body : localData.callStack) {
+            if (body == null) {
+                continue;
+            }
+            for (Trait t : body.traits.traits) {
+                if (!(t instanceof TraitSlotConst)) {
+                    continue;
+                }
+                Multiname localName = t.getName(localData.abc);
+                if (!Objects.equals(identifier, localData.constantsAvm2.getString(localName.name_index))) {
+                    continue;
+                }
+                Namespace localNs = localName.getSingleNamespace(localData.constantsAvm2);
+                if (ns == localNs) {
+                    return true;
+                }
+                boolean publicNs = ns.kind == Namespace.KIND_NAMESPACE || ns.kind == Namespace.KIND_PACKAGE;
+                boolean localPublicNs = localNs != null
+                        && (localNs.kind == Namespace.KIND_NAMESPACE || localNs.kind == Namespace.KIND_PACKAGE);
+                if (localNs != null && ns.kind != Namespace.KIND_PRIVATE
+                        && (ns.kind == localNs.kind || publicNs && localPublicNs)
+                        && Objects.equals(ns.getRawName(localData.constantsAvm2), localNs.getRawName(localData.constantsAvm2))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     private AVM2Instruction instruction;
 
@@ -234,6 +280,17 @@ public abstract class AVM2Item extends GraphTargetItem {
      * @throws InterruptedException On interrupt
      */
     protected GraphTextWriter formatProperty(GraphTextWriter writer, GraphTargetItem object, GraphTargetItem propertyName, LocalData localData, boolean isStatic, boolean nullCondition) throws InterruptedException {
+        if (object instanceof PopItem && ((PopItem) object).resolvedValue instanceof FindPropertyAVM2Item
+                && propertyName instanceof FullMultinameAVM2Item) {
+            FindPropertyAVM2Item lookup = (FindPropertyAVM2Item) ((PopItem) object).resolvedValue;
+            FullMultinameAVM2Item target = (FullMultinameAVM2Item) propertyName;
+            if (lookup.propertyName instanceof FullMultinameAVM2Item) {
+                FullMultinameAVM2Item name = (FullMultinameAVM2Item) lookup.propertyName;
+                if (!name.isRuntime() && !target.isRuntime() && name.multinameIndex == target.multinameIndex) {
+                    object = lookup;
+                }
+            }
+        }
         boolean empty = object.getThroughDuplicate() instanceof FindPropertyAVM2Item;
         if (object instanceof LocalRegAVM2Item) {
             if (((LocalRegAVM2Item) object).computedValue != null) {
@@ -316,6 +373,9 @@ public abstract class AVM2Item extends GraphTargetItem {
                 isAttribute = localData.constantsAvm2.getMultiname(multinameIndex).isAttribute();
                 localName = localData.constantsAvm2.getMultiname(multinameIndex).getNameAndCustomNamespace(new HashSet<>(), localData.abc, new ArrayList<>(), true, true, customNsRef, localData.scriptIndex);
                 namespaceSuffix = localData.constantsAvm2.getMultiname(multinameIndex).getNamespaceSuffix();
+                if (writer.getNamespaceAlias(localData.constantsAvm2.getMultiname(multinameIndex)) != null) {
+                    isValidName = true;
+                }
                 
                 if ("*".equals(localName)) {
                     isValidName = true;
@@ -357,7 +417,8 @@ public abstract class AVM2Item extends GraphTargetItem {
             if (isValidName) {
                 if (((FullMultinameAVM2Item) propertyName).name != null) {
                     //x[name] needs no dot, but x.ns::[name] and x.@[name] do
-                    if (((FullMultinameAVM2Item) propertyName).namespace != null || isAttribute) {
+                    if (((FullMultinameAVM2Item) propertyName).namespace != null || isAttribute
+                            || writer.getNamespaceAlias(localData.constantsAvm2.getMultiname(multinameIndex)) != null) {
                         writer.allowWrapHere().hilightSpecial(operator, HighlightSpecialType.PROPERTY_TYPE, 0, data);
                     }                
                 } else {

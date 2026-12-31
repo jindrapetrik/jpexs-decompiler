@@ -99,7 +99,7 @@ package tests
             end ; method
          }
          
-         private function f(a:int, b:Function) : *
+         private function f(a:int, b:Function) : void
          {
             trait method QName(PrivateNamespace("tests:TestNamedAnonFunctions"),"f")
                dispid 0
@@ -107,7 +107,7 @@ package tests
                   name "tests:TestNamedAnonFunctions/private/f"
                   param QName(PackageNamespace(""),"int")
                   param QName(PackageNamespace(""),"Function")
-                  returns null
+                  returns QName(PackageNamespace(""),"void")
                   
                   body
                      maxstack 1

@@ -54,7 +54,7 @@ public class MxmlcRunner {
             }
         } else {
             if (new File(path).exists()) {
-                return exePath;
+                return path;
             }
         }
         return null;

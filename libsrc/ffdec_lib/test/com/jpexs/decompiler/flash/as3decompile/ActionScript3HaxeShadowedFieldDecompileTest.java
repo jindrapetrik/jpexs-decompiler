@@ -25,8 +25,8 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
 /**
- * A field found through the scope chain must be qualified when a local
- * variable of the same name shadows it.
+ * A field found through the scope chain must be qualified when a local variable
+ * of the same name shadows it.
  *
  * @see testdata/haxe_shadowed_field/README.md
  */

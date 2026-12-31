@@ -18,6 +18,7 @@ package com.jpexs.decompiler.flash.gui;
 
 import com.jpexs.decompiler.flash.SWF;
 import com.jpexs.decompiler.flash.configuration.Configuration;
+import com.jpexs.decompiler.flash.search.ScriptSearchResult;
 import com.jpexs.decompiler.flash.search.SearchResult;
 import com.jpexs.decompiler.flash.treeitems.Openable;
 import java.awt.BorderLayout;
@@ -29,7 +30,9 @@ import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.Insets;
 import java.awt.Rectangle;
+import java.awt.Toolkit;
 import java.awt.Window;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
@@ -38,6 +41,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
@@ -51,9 +55,12 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JTree;
+import javax.swing.SwingUtilities;
 import javax.swing.event.TreeExpansionEvent;
 import javax.swing.event.TreeWillExpandListener;
 import javax.swing.plaf.basic.BasicTreeUI;
@@ -128,8 +135,18 @@ public class SearchResultsDialog<E extends SearchResult> extends AppDialog {
 
         MouseListener mouseListener = new MouseAdapter() {
             @Override
+            public void mousePressed(MouseEvent e) {
+                maybeShowPopup(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                maybeShowPopup(e);
+            }
+
+            @Override
             public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) {
+                if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2) {
                     gotoElement();
                 }
             }
@@ -321,6 +338,54 @@ public class SearchResultsDialog<E extends SearchResult> extends AppDialog {
         View.centerScreen(this);
         View.setWindowIcon(this, "searchresults");
         this.ignoreCase = ignoreCase;
+    }
+
+    private void maybeShowPopup(MouseEvent e) {
+        if (!e.isPopupTrigger()) {
+            return;
+        }
+
+        List<String> paths = new ArrayList<>();
+        if (e.getComponent() == resultsTree) {
+            TreePath path = resultsTree.getPathForLocation(e.getX(), e.getY());
+            if (path == null || !(((BasicTreeNode) path.getLastPathComponent()).getData() instanceof ScriptSearchResult)) {
+                return;
+            }
+            if (!resultsTree.isPathSelected(path)) {
+                resultsTree.setSelectionPath(path);
+            }
+            int[] rows = resultsTree.getSelectionRows();
+            Arrays.sort(rows);
+            for (int row : rows) {
+                Object data = ((BasicTreeNode) resultsTree.getPathForRow(row).getLastPathComponent()).getData();
+                if (data instanceof ScriptSearchResult) {
+                    paths.add(data.toString());
+                }
+            }
+        } else {
+            int index = resultsList.locationToIndex(e.getPoint());
+            if (index < 0 || !resultsList.getCellBounds(index, index).contains(e.getPoint())
+                    || !(resultsList.getModel().getElementAt(index) instanceof ScriptSearchResult)) {
+                return;
+            }
+            if (!resultsList.isSelectedIndex(index)) {
+                resultsList.setSelectedIndex(index);
+            }
+            for (SearchResult result : resultsList.getSelectedValuesList()) {
+                if (result instanceof ScriptSearchResult) {
+                    paths.add(result.toString());
+                }
+            }
+        }
+
+        JPopupMenu popupMenu = new JPopupMenu();
+        JMenuItem copyPathMenuItem = new JMenuItem(translate("copy.path"), View.getIcon("copy16"));
+        copyPathMenuItem.addActionListener(event -> {
+            StringSelection selection = new StringSelection(String.join("\r\n", paths));
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(selection, null);
+        });
+        popupMenu.add(copyPathMenuItem);
+        popupMenu.show(e.getComponent(), e.getX(), e.getY());
     }
 
     private static class BasicTreeNode implements TreeNode {

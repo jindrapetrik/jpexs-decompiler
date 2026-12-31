@@ -469,7 +469,7 @@ public class UnresolvedAVM2Item extends AssignableAVM2Item {
             }
         }
 
-        boolean isProperty = isScopeProperty(localData, currentClassFullName, thisType, paramTypes, paramNames, abc, callStack, variables, accelerator);
+        boolean isProperty = !mustBeType && isScopeProperty(localData, currentClassFullName, thisType, paramTypes, paramNames, abc, callStack, variables, accelerator);
 
         //search same package classes
         if (currentClassFullName != null && !isProperty) {
@@ -782,6 +782,10 @@ public class UnresolvedAVM2Item extends AssignableAVM2Item {
         GraphTargetItem ntype = thisType;
         if (isSuper) {
             AbcIndexing.ClassIndex ci = abc.findClass(thisType, null, null/*FIXME?*/);
+            if (ci == null && localData != null) {
+                //Class outside of the package
+                ci = abc.findClass(new TypeItem(localData.currentClassBaseName), abc.getSelectedAbc(), localData.scriptIndex);
+            }
             if (ci == null) {
                 throw new CompilationException("This class not found", line);
             }
@@ -789,7 +793,7 @@ public class UnresolvedAVM2Item extends AssignableAVM2Item {
             if (ci == null) {
                 ntype = new TypeItem("Object");
             } else {
-                ntype = new TypeItem(ci.abc.instance_info.get(ci.index).getName(ci.abc.constants).getNameWithNamespace(new LinkedHashSet<>(), ci.abc, ci.abc.constants, true));
+                ntype = AbcIndexing.multinameToType(new LinkedHashSet<>(), ci.abc.instance_info.get(ci.index).name_index, ci.abc, ci.abc.constants);
             }
         }
 
@@ -808,7 +812,17 @@ public class UnresolvedAVM2Item extends AssignableAVM2Item {
         return true;
     }
 
-    private boolean resolveAsMultinameProperty(SourceGeneratorLocalData localData /*can be null!!!*/, String currentClassFullName, GraphTargetItem thisType, List<GraphTargetItem> paramTypes, List<String> paramNames, AbcIndexing abc, List<MethodBody> callStack, List<AssignableAVM2Item> variables) throws CompilationException {
+    /**
+     * Resolves to a name which is looked up in the scopes at runtime.
+     *
+     * @param scope Scope which contains the name
+     */
+    public void resolveInScope(GraphTargetItem scope) {
+        scopeStack.add(scope);
+        resolveAsMultinameProperty(null, null, null, new ArrayList<>(), new ArrayList<>(), abcIndex, new ArrayList<>(), new ArrayList<>());
+    }
+
+    private boolean resolveAsMultinameProperty(SourceGeneratorLocalData localData /*can be null!!!*/, String currentClassFullName, GraphTargetItem thisType, List<GraphTargetItem> paramTypes, List<String> paramNames, AbcIndexing abc, List<MethodBody> callStack, List<AssignableAVM2Item> variables) {
         resolved = null;
         GraphTargetItem ret = null;
         for (int i = 0; i < name.size(); i++) {

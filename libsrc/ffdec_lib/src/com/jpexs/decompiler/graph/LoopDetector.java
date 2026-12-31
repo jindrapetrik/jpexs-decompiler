@@ -638,10 +638,13 @@ public class LoopDetector {
                 Set<GraphPart> naturalContinuation = getReachable(naturalOutParts, backEdges, stopTargets, walker, ignoredEdges, false);
                 boundaryTargets.addAll(naturalContinuation);
                 // A branching precontinue may be emitted as part of the parent body.
-                // If the natural exit reaches it, it can also be the inner loop's join.
+                // A linear cleanup prefix can be the join too, provided all
+                // local exits must reach it before an enclosing loop boundary.
                 for (GraphPart target : parentContinues) {
-                    if (naturalContinuation.contains(target) && target.nextParts.size() > 1 && !parentBreaks.contains(target)
-                            && isParentPreContinueOnly(loop, target)) {
+                    if (naturalContinuation.contains(target) && !parentBreaks.contains(target)
+                            && isParentPreContinueOnly(loop, target)
+                            && (target.nextParts.size() > 1 || isSharedPreContinueJoin(target, outParts,
+                                    abruptTargets, exceptionTargets, backEdges, walker, ignoredEdges))) {
                         abruptTargets.remove(target);
                         classifiedAbruptTargets.remove(target);
                     }
@@ -673,6 +676,18 @@ public class LoopDetector {
 
             Set<GraphPart> localOutParts = new LinkedHashSet<>(outParts);
             localOutParts.removeAll(excludedTargets);
+
+            GraphPart conditionCompletion = localOutParts.stream().anyMatch(part -> part.start >= codeSize)
+                    ? getConditionCompletion(loop, walker, backEdges, ignoredEdges) : null;
+            if (conditionCompletion != null && localOutParts.contains(conditionCompletion)
+                    && findNearestCommonPostDominator(localOutParts, backEdges, classifiedAbruptTargets,
+                            walker, ignoredEdges, excludedTargets, outParts) == conditionCompletion) {
+                // The condition can finish the script without statements. Keep
+                // that exit instead of pulling a shared terminating branch out
+                // of the loop. Linear jump prefixes may precede the condition.
+                loop.loopBreak = conditionCompletion;
+                continue;
+            }
 
             //An exit which only ends the method (return, throw) without code shared
             //with other paths can be printed in place. It is not the break
@@ -731,7 +746,7 @@ public class LoopDetector {
                     outParts
             );
             if (commonLocalExit != null) {
-                loop.loopBreak = commonLocalExit;
+                loop.loopBreak = isSwitchFallthroughExit(loop, commonLocalExit, switchParts, backEdges, walker) ? null : commonLocalExit;
                 continue;
             }
 
@@ -784,8 +799,86 @@ public class LoopDetector {
             for (CandidateResult cand : candidateList) {
                 Logger.getLogger(LoopDetector.class.getName()).log(Level.FINE, "- {0}", cand);
             }
-            loop.loopBreak = candidateList.get(0).part;
+            GraphPart candidate = candidateList.get(0).part;
+            loop.loopBreak = isSwitchFallthroughExit(loop, candidate, switchParts, backEdges, walker) ? null : candidate;
         }
+    }
+
+    private GraphPart getConditionCompletion(Loop loop, PrevNextWalker walker,
+            Set<GraphPartEdge> backEdges, Set<GraphPartEdge> ignoredEdges) {
+        GraphPart part = loop.loopContinue;
+        Set<GraphPart> visited = new HashSet<>();
+        while (part != null && loop.loopBody.contains(part) && visited.add(part)) {
+            List<? extends GraphPart> nextParts = walker.getNext(part);
+            for (GraphPart next : nextParts) {
+                if (next.start >= codeSize && !ignoredEdges.contains(new GraphPartEdge(part, next))) {
+                    return next;
+                }
+            }
+            if (nextParts.size() != 1) {
+                break;
+            }
+            GraphPart next = nextParts.get(0);
+            GraphPartEdge edge = new GraphPartEdge(part, next);
+            if (backEdges.contains(edge) || ignoredEdges.contains(edge)) {
+                break;
+            }
+            part = next;
+        }
+        return null;
+    }
+
+    private boolean isSharedPreContinueJoin(GraphPart target, Set<GraphPart> outParts,
+            Set<GraphPart> abruptTargets, Set<GraphPart> exceptionTargets, Set<GraphPartEdge> backEdges,
+            PrevNextWalker walker, Set<GraphPartEdge> ignoredEdges) {
+        Set<GraphPart> boundaries = new LinkedHashSet<>(abruptTargets);
+        boundaries.addAll(exceptionTargets);
+        boundaries.remove(target);
+        GraphPart continuation = target;
+        Set<GraphPart> visited = new HashSet<>();
+        while (continuation.nextParts.size() == 1) {
+            GraphPart next = continuation.nextParts.get(0);
+            if (!visited.add(continuation) || boundaries.contains(next)
+                    || backEdges.contains(new GraphPartEdge(continuation, next))) {
+                return false;
+            }
+            continuation = next;
+        }
+        // Keep a plain outer continue abrupt. The shared prefix must lead to
+        // a branching tail before reaching another enclosing loop boundary.
+        if (continuation.nextParts.size() <= 1) {
+            return false;
+        }
+        Set<GraphPart> localExits = new LinkedHashSet<>(outParts);
+        localExits.removeAll(boundaries);
+        return localExits.size() > 1 && findNearestCommonPostDominator(localExits, backEdges,
+                boundaries, walker, ignoredEdges, boundaries, outParts) == target;
+    }
+
+    private boolean isSwitchFallthroughExit(Loop loop, GraphPart exit, List<List<GraphPart>> switchParts,
+            Set<GraphPartEdge> backEdges, PrevNextWalker walker) {
+        for (List<GraphPart> cases : switchParts) {
+            if (!cases.contains(exit)) {
+                continue;
+            }
+            Set<GraphPart> dispatchParts = new LinkedHashSet<>(loop.loopBody);
+            for (GraphPart casePart : cases) {
+                dispatchParts.retainAll(casePart.refs);
+            }
+            if (dispatchParts.isEmpty()) {
+                continue;
+            }
+            // These cases are outside the natural cycle but still belong to
+            // its switch. Splitting a fallthrough chain here would require a
+            // jump from after the loop back into another case of that loop.
+            Set<GraphPart> reachable = getReachable(exit, backEdges, Collections.emptySet(), walker, Collections.emptySet());
+            for (GraphPart casePart : cases) {
+                if (casePart != exit && !loop.loopBody.contains(casePart) && reachable.contains(casePart)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -1349,35 +1442,36 @@ public class LoopDetector {
     }
      */
     private Set<GraphPartEdge> getBackEdges(GraphPart firstPart, List<ThrowState> throwStates) throws InterruptedException {
-        Stack<GraphPartEdge> stack = new Stack<>();
+        Deque<GraphPartEdge> stack = new ArrayDeque<>();
         stack.push(new GraphPartEdge(null, firstPart));
-        Stack<List<GraphPart>> pathStack = new Stack<>();
-        pathStack.push(new ArrayList<>());
         Set<GraphPart> visited = new HashSet<>();
+        Set<GraphPart> active = new HashSet<>();
 
         Set<GraphPartEdge> backEdges = new LinkedHashSet<>();
 
         while (!stack.isEmpty()) {
             GraphPartEdge edge = stack.pop();
-            List<GraphPart> path = pathStack.pop();
-            if (path.contains(edge.to)) {
-                backEdges.add(edge);
-            }
             GraphPart part = edge.to;
-            if (visited.contains(part)) {
+            if (part == null) {
+                active.remove(edge.from);
                 continue;
             }
-            visited.add(part);
-            List<GraphPart> subPath = new ArrayList<>(path);
-            subPath.add(part);
+            if (active.contains(part)) {
+                backEdges.add(edge);
+                continue;
+            }
+            if (!visited.add(part)) {
+                continue;
+            }
+            active.add(part);
+            // This entry closes the part after all its successors have been visited.
+            stack.push(new GraphPartEdge(part, null));
             for (GraphPart next : part.nextParts) {
                 stack.push(new GraphPartEdge(part, next));
-                pathStack.push(subPath);
             }
             for (ThrowState ts : throwStates) {
                 if (ts.throwingParts.contains(part)) {
                     stack.push(new GraphPartEdge(part, ts.targetPart));
-                    pathStack.push(subPath);
                 }
             }
         }

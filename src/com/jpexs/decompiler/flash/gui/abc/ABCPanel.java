@@ -116,6 +116,8 @@ import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Point;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.HierarchyEvent;
@@ -148,6 +150,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
@@ -1536,6 +1539,14 @@ public class ABCPanel extends JPanel implements ItemListener, SearchListener<Scr
         iconsPanel.add(breakpointListButton);
 
         scriptNameLabel = new JLabel("-");
+        JPopupMenu scriptNamePopupMenu = new JPopupMenu();
+        JMenuItem copyPathMenuItem = new JMenuItem(AppStrings.translate("contextmenu.copyPath"), View.getIcon("copy16"));
+        copyPathMenuItem.addActionListener(e -> {
+            StringSelection selection = new StringSelection(scriptNameLabel.getText());
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(selection, null);
+        });
+        scriptNamePopupMenu.add(copyPathMenuItem);
+        scriptNameLabel.setComponentPopupMenu(scriptNamePopupMenu);
 
         JPanel topPanel = new JPanel(new BorderLayout());
         //iconsPanel.setAlignmentX(0);

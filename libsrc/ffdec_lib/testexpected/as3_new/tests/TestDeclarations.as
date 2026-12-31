@@ -83,7 +83,7 @@ package tests
                      pushnull
                      coerce QName(PrivateNamespace("TestDeclarations.as$0"),"TestClass1")
                      setlocal 5
-                     getlex Multiname("NaN",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestDeclarations"),ProtectedNamespace("tests:TestDeclarations"),StaticProtectedNs("tests:TestDeclarations"),PrivateNamespace("TestDeclarations.as$0")])
+                     pushnan
                      convert_d
                      setlocal 6
                      pushnull

@@ -91,6 +91,18 @@ public abstract strictfp class AreaOp {
 
     public static class NZWindOp extends AreaOp {
         private int count;
+        private boolean differsFromEvenOdd;
+
+        @Override
+        void endEdgeGroup() {
+            if (count != 0 && (count & 1) == 0) {
+                differsFromEvenOdd = true;
+            }
+        }
+
+        boolean differsFromEvenOdd() {
+            return differsFromEvenOdd;
+        }
 
         public void newRow() {
             count = 0;
@@ -152,6 +164,9 @@ public abstract strictfp class AreaOp {
     public abstract int classify(Edge e);
 
     public abstract int getState();
+
+    void endEdgeGroup() {
+    }
 
     public Vector<Curve> calculate(Vector<Curve> left, Vector<Curve> right) {
         Vector<Edge> edges = new Vector<>();
@@ -376,6 +391,9 @@ public abstract strictfp class AreaOp {
                 } else {
                     etag = classify(e);
                 }
+                // Coincident edges have no area between them. Only the winding
+                // after the entire group applies to the next span.
+                endEdgeGroup();
                 if (etag != AreaOp.ETAG_IGNORE) {
                     e.record(yend, etag);
                     links.add(new CurveLink(e.getCurve(), ystart, yend, etag));

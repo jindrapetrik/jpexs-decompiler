@@ -68,7 +68,7 @@ Undefined = "undefined"
 NumberLiteral = 0 | -?[1-9][0-9]*
    
 /* floating point literals */        
-FloatLiteral = -?({FLit1}|{FLit2}|{FLit3}) {Exponent}?
+FloatLiteral = (-?({FLit1}|{FLit2}|{FLit3}) {Exponent}?) | -?Infinity | NaN
 
 FLit1    = [0-9]+ \. [0-9]* 
 FLit2    = \. [0-9]+ 

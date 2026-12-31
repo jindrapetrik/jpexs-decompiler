@@ -76,6 +76,10 @@ public class FontEmbedDialog extends AppDialog {
     private JLabel individualSample;
 
     private Font customFont;
+    private File fontFile;
+    private boolean variable;
+    private VariableFontService.Result variation;
+    private final JButton variationButton = new JButton();
 
     private final JCheckBox allCheckbox;
 
@@ -96,14 +100,14 @@ public class FontEmbedDialog extends AppDialog {
 
     public boolean isBold() {
         if (ttfFileRadio.isSelected() && customFont != null) {
-            return customFont.isBold();
+            return variation == null ? customFont.isBold() : variation.isBold();
         }
         return ((FontFace) faceSelection.getSelectedItem()).isBold();
     }
 
     public boolean isItalic() {
         if (ttfFileRadio.isSelected() && customFont != null) {
-            return customFont.isItalic();
+            return variation == null ? customFont.isItalic() : variation.isItalic();
         }
         return ((FontFace) faceSelection.getSelectedItem()).isItalic();
     }
@@ -196,8 +200,20 @@ public class FontEmbedDialog extends AppDialog {
         selFontPanel.add(installedRadio);
         selFontPanel.add(familyNamesSelection);
         selFontPanel.add(faceSelection);
-        selFontPanel.add(ttfFileRadio);
-        selFontPanel.add(loadFromDiskButton);
+        JPanel diskPanel = new JPanel(new BorderLayout(6, 0));
+        diskPanel.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 12, 6, 12));
+        diskPanel.add(ttfFileRadio, BorderLayout.CENTER);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.TRAILING, 4, 0));
+        actions.add(loadFromDiskButton);
+        variationButton.setText(translate("vf.button"));
+        Dimension variationSize = variationButton.getPreferredSize();
+        variationButton.setPreferredSize(new Dimension(variationSize.width + 22, variationSize.height + 4));
+        variationButton.setEnabled(false);
+        variationButton.setToolTipText(translate("vf.hint"));
+        variationButton.addActionListener(event -> editVariation());
+        actions.add(variationButton);
+        diskPanel.add(actions, BorderLayout.EAST);
+        diskPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, diskPanel.getPreferredSize().height));
 
         installedRadio.addItemListener(new ItemListener() {
 
@@ -230,6 +246,7 @@ public class FontEmbedDialog extends AppDialog {
         });
 
         cnt.add(selFontPanel);
+        cnt.add(diskPanel);
         JPanel rangesPanel = new JPanel();
         rangesPanel.setLayout(new BoxLayout(rangesPanel, BoxLayout.Y_AXIS));
         final int rc = CharacterRanges.rangeCount();
@@ -350,6 +367,7 @@ public class FontEmbedDialog extends AppDialog {
     }
 
     private void updateCheckboxes() {
+        variationButton.setEnabled(variable && ttfFileRadio.isSelected());
         Font f = getSelectedFont().deriveFont(12f);
         int rc = CharacterRanges.rangeCount();
 
@@ -427,9 +445,14 @@ public class FontEmbedDialog extends AppDialog {
             Configuration.lastOpenDir.set(Helper.fixDialogFile(fc.getSelectedFile()).getParentFile().getAbsolutePath());
             File selfile = Helper.fixDialogFile(fc.getSelectedFile());
             try {
-                customFont = Font.createFont(Font.TRUETYPE_FONT, selfile);
+                Font loaded = Font.createFont(Font.TRUETYPE_FONT, selfile);
+                variable = VariableFontService.isVariable(selfile);
+                fontFile = selfile;
+                variation = null;
+                customFont = loaded;
                 FontTag.addCustomFont(customFont, selfile);
                 ttfFileRadio.setText(translate("ttffile.selection").replace("%fontname%", customFont.getName()).replace("%filename%", selfile.getName()));
+                ttfFileRadio.setToolTipText(selfile.getAbsolutePath());
                 return true;
             } catch (FontFormatException ex) {
                 JOptionPane.showMessageDialog(this, translate("error.invalidfontfile"), AppStrings.translate("error"), JOptionPane.ERROR_MESSAGE);
@@ -438,6 +461,32 @@ public class FontEmbedDialog extends AppDialog {
             }
         }
         return false;
+    }
+
+    private void editVariation() {
+        FontVariationDialog dialog = new FontVariationDialog(this, fontFile,
+                variation == null ? null : variation.values);
+        VariableFontService.Result selected = dialog.choose();
+        if (selected == null) {
+            return;
+        }
+        variation = selected;
+        customFont = selected.font;
+        StringBuilder summary = new StringBuilder();
+        for (String axis : selected.values.keySet()) {
+            if (summary.length() > 0) {
+                summary.append(", ");
+            }
+            summary.append(axis).append("=").append(
+                    FontVariationDialog.number(selected.values.get(axis)));
+        }
+        String text = translate("ttffile.selection").replace("%fontname%", customFont.getName())
+                .replace("%filename%", fontFile.getName());
+        String weight = selected.values.get("wght") == null ? "" :
+                "wght=" + FontVariationDialog.number(selected.values.get("wght")) + "  ";
+        ttfFileRadio.setText(weight + text);
+        ttfFileRadio.setToolTipText(summary.toString());
+        updateCheckboxes();
     }
 
     public int showDialog() {

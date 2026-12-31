@@ -175,7 +175,7 @@ public abstract class BinaryOpItem extends GraphTargetItem implements BinaryOp {
 
     @Override
     public boolean hasSideEffect() {
-        return leftSide.hasSideEffect() || rightSide.hasSideEffect();
+        return hasSideEffect(leftSide) || hasSideEffect(rightSide);
     }
 
     @Override

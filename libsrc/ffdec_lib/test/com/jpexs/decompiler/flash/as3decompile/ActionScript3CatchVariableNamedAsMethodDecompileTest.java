@@ -35,9 +35,9 @@ import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
 /**
- * A catch variable with the name of a member of its class is written alone,
- * not with its package. The whole script is decompiled: the name is only a
- * fully qualified one once the script's names are gathered.
+ * A catch variable with the name of a member of its class is written alone, not
+ * with its package. The whole script is decompiled: the name is only a fully
+ * qualified one once the script's names are gathered.
  *
  * @see testdata/as3_catch_variable_named_as_method/README.md
  */

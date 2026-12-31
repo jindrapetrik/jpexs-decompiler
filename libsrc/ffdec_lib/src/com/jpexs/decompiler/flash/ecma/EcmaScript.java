@@ -380,6 +380,10 @@ public class EcmaScript {
      * @return Comparison result
      */
     public static boolean strictEquals(boolean as2, Object x, Object y) {
+        if (as2) {
+            x = normalizeAs2Number(x);
+            y = normalizeAs2Number(y);
+        }
         if (type(x) != type(y)) {
             return false;
         }
@@ -405,6 +409,10 @@ public class EcmaScript {
      * @return True if values are equal
      */
     public static boolean equals(boolean as2, Object x, Object y) {
+        if (as2) {
+            x = normalizeAs2Number(x);
+            y = normalizeAs2Number(y);
+        }
         EcmaType typeX = type(x);
         EcmaType typeY = type(y);
         if (typeX == typeY) {
@@ -483,6 +491,12 @@ public class EcmaScript {
             //return ecmaEquals(x, ecmaToPrimitive(y));
         }
         return false;
+    }
+
+    private static Object normalizeAs2Number(Object value) {
+        // AVM1 Push has both float and double encodings of the same Number
+        // type. EcmaType.FLOAT represents the distinct AVM2 float type instead.
+        return value instanceof Float ? Double.valueOf(((Float) value).doubleValue()) : value;
     }
 
     /**

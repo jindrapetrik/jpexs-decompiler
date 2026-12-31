@@ -54,7 +54,7 @@ package tests
                returns null
                
                body
-                  maxstack 2
+                  maxstack 3
                   localcount 2
                   initscopedepth 5
                   maxscopedepth 7
@@ -87,9 +87,12 @@ package tests
                      newfunction 3
                      coerce QName(PackageNamespace(""),"Function")
                      setslot 2
-                     findpropstrict Multiname("traceParameter",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestInlineFunctions"),ProtectedNamespace("tests:TestInlineFunctions"),StaticProtectedNs("tests:TestInlineFunctions"),PrivateNamespace("TestInlineFunctions.as$0")])
+                     getscopeobject 1
+                     getslot 2
+                     getglobalscope
                      pushstring "hello"
-                     callpropvoid Multiname("traceParameter",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestInlineFunctions"),ProtectedNamespace("tests:TestInlineFunctions"),StaticProtectedNs("tests:TestInlineFunctions"),PrivateNamespace("TestInlineFunctions.as$0")]), 1
+                     call 1
+                     pop
                      returnvoid
                   end ; code
                end ; body

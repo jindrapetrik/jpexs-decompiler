@@ -85,6 +85,14 @@ public class DependencyParser {
     private static void parseDependenciesFromNS(AbcIndexing abcIndex, ABC abc, int scriptIndex, int classIndex, List<Dependency> dependencies,
             int namespace_index, DottedChain ignorePackage, String name, String namespaceSuffix, DependencyType dependencyType, NamespaceUses uses, boolean openNamespace, boolean memberAccess) {
         Namespace ns = abc.constants.getNamespace(namespace_index);
+        if (uses.aliases != null) {
+            DottedChain alias = dependencyType == DependencyType.NAMESPACE
+                    ? uses.aliases.getAlias(namespace_index) : uses.aliases.getMemberAlias(namespace_index);
+            if (alias != null) {
+                // Converted namespace sets are opened in their method scope.
+                return;
+            }
+        }
         DottedChain newimport = ns.getName(abc.constants);
 
         if (ns.kind == Namespace.KIND_NAMESPACE || ns.kind == Namespace.KIND_PACKAGE_INTERNAL) {
@@ -246,7 +254,8 @@ public class DependencyParser {
                 namespaceSuffix = "";
             }
             NamespaceSet nss = m.getNamespaceSet(abc.constants);
-            if (ns != null && (!m.doesDisplayNamespace() || (uses.collectUndeclared && ns.kind == Namespace.KIND_NAMESPACE))) {
+            if (ns != null && (!m.doesDisplayNamespace() || uses.aliases != null
+                    || (uses.collectUndeclared && ns.kind == Namespace.KIND_NAMESPACE))) {
                 parseDependenciesFromNS(abcIndex, abc, scriptIndex, classIndex, dependencies, m.namespace_index, ignorePackage, name, namespaceSuffix, dependencyType, uses, false, memberAccess);
             }
             if (nss != null) {

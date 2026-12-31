@@ -41,34 +41,14 @@ search_jar_file() {
 }
 
 check_java_version () {
-    JVER1=$(echo $JAVA_VERSION_OUTPUT | sed -E 's/java version "([0-9]*)\.[0-9]*\.[0-9]*(_[0-9]*)?".*/\1/')
-    JVER2=$(echo $JAVA_VERSION_OUTPUT | sed -E 's/java version "[0-9]*\.([0-9]*)\.[0-9]*(_[0-9]*)?".*/\1/')
-    JVER3=$(echo $JAVA_VERSION_OUTPUT | sed -E 's/java version "[0-9]*\.[0-9]*\.([0-9]*)(_[0-9]*)?".*/\1/')
-    JVER4=$(echo $JAVA_VERSION_OUTPUT | sed -E 's/java version "[0-9]*\.[0-9]*\.[0-9]*(_([0-9]*))?".*/\2/' | sed 's/^$/0/')
-
-    if [ "$JVER1" -gt $REQ_JVER1 ]; then
-        return 0
-    elif [ "$JVER1" -lt $REQ_JVER1 ]; then
+    if [[ $JAVA_VERSION_OUTPUT =~ version[[:space:]]\"([0-9]+)(\.([0-9]+))? ]]; then
+        JVER1=${BASH_REMATCH[1]}
+        JVER2=${BASH_REMATCH[3]:-0}
+    else
         return 1
     fi
 
-    if [ "$JVER2" -gt $REQ_JVER2 ]; then
-        return 0
-    elif [ "$JVER2" -lt $REQ_JVER2 ]; then
-        return 1
-    fi
-
-    if [ "$JVER3" -gt $REQ_JVER3 ]; then
-        return 0
-    elif [ "$JVER3" -lt $REQ_JVER3 ]; then
-        return 1
-    fi
-
-    if [ "$JVER4" -lt $REQ_JVER4 ]; then
-        return 1
-    fi
-
-    return 0
+    (( JVER1 > REQ_JVER1 || (JVER1 == REQ_JVER1 && JVER2 >= REQ_JVER2) ))
 }
 
 # Handle symlinks

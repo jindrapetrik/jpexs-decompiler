@@ -17,15 +17,19 @@
 package com.jpexs.decompiler.flash.abc.avm2.model;
 
 import com.jpexs.decompiler.flash.IdentifiersDeobfuscation;
+import com.jpexs.decompiler.flash.SourceGeneratorLocalData;
 import com.jpexs.decompiler.flash.abc.avm2.AVM2ConstantPool;
+import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instructions;
 import com.jpexs.decompiler.flash.abc.types.Namespace;
 import com.jpexs.decompiler.flash.helpers.GraphTextWriter;
+import com.jpexs.decompiler.graph.CompilationException;
 import com.jpexs.decompiler.graph.DottedChain;
 import com.jpexs.decompiler.graph.GraphSourceItem;
 import com.jpexs.decompiler.graph.GraphTargetItem;
+import com.jpexs.decompiler.graph.SourceGenerator;
 import com.jpexs.decompiler.graph.TypeItem;
 import com.jpexs.decompiler.graph.model.LocalData;
-import com.jpexs.helpers.Helper;
+import java.util.List;
 
 /**
  * Namespace.
@@ -57,7 +61,10 @@ public class NameSpaceAVM2Item extends AVM2Item {
         }
         AVM2ConstantPool constants = localData.constantsAvm2;
 
-        DottedChain dc = localData.abc.findCustomNsOfNamespace(namespaceIndex, localData.scriptIndex);
+        DottedChain dc = writer.getNamespaceAlias(namespaceIndex);
+        if (dc == null) {
+            dc = localData.abc.findCustomNsOfNamespace(namespaceIndex, localData.scriptIndex);
+        }
         Namespace namespace = constants.getNamespace(namespaceIndex);
         if ((dc == null || dc.isEmpty()) && namespace.kind == Namespace.KIND_NAMESPACE) {
             dc = writer.getGeneratedNamespace(namespace.getRawName(constants));
@@ -72,9 +79,7 @@ public class NameSpaceAVM2Item extends AVM2Item {
             }
         }
 
-        writer.append("new Namespace").spaceBeforeCallParenthesis(1).append("(");
-        writer.append("\"").append(Helper.escapeActionScriptString(namespace.getRawName(constants))).append("\"");
-        writer.append(")");
+        writer.append("§§namespace(").append(namespaceIndex).append(")");
         return writer;
     }
 
@@ -113,4 +118,8 @@ public class NameSpaceAVM2Item extends AVM2Item {
         return true;
     }
 
+    @Override
+    public List<GraphSourceItem> toSource(SourceGeneratorLocalData localData, SourceGenerator generator) throws CompilationException {
+        return toSourceMerge(localData, generator, ins(AVM2Instructions.PushNamespace, namespaceIndex));
+    }
 }

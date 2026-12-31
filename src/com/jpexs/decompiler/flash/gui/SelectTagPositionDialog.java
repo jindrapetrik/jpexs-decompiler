@@ -49,7 +49,6 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTree;
 import javax.swing.event.TreeSelectionEvent;
-import javax.swing.plaf.basic.BasicLabelUI;
 import javax.swing.plaf.basic.BasicTreeUI;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.TreeNode;
@@ -294,7 +293,7 @@ public class SelectTagPositionDialog extends AppDialog {
 
         public PositionTreeCellRenderer() {
             if (View.isOceanic()) {
-                setUI(new BasicLabelUI());
+                setUI(new AntialiasedLabelUI());
                 setOpaque(false);
                 setBackgroundNonSelectionColor(Color.white);
             }

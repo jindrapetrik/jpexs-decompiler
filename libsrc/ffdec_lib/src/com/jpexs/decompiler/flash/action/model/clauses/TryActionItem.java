@@ -57,6 +57,11 @@ import java.util.logging.Logger;
  * @author JPEXS
  */
 public class TryActionItem extends ActionItem implements Block {
+    
+    /**
+     * Default exception name
+     */
+    public static final String DEFAULT_EXCEPTION_NAME = "_loc_e_";
 
     /**
      * Try commands
@@ -149,8 +154,11 @@ public class TryActionItem extends ActionItem implements Block {
                 writer.append(" ");
             }
             writer.append("(");
-            
-            if (!IdentifiersDeobfuscation.isValidName(false, catchExceptionNames.get(e).toStringNoQuotes(localData))) {
+
+            String eNameStr = catchExceptionNames.get(e).toStringNoQuotes(localData);
+            if ("".equals(eNameStr)) {
+                writer.append(DEFAULT_EXCEPTION_NAME);
+            } else if (!IdentifiersDeobfuscation.isValidName(false, eNameStr)) {
                 IdentifiersDeobfuscation.appendObfuscatedIdentifier(localData.swf, localData.usedDeobfuscations, catchExceptionNames.get(e).toStringNoQuotes(localData), writer);
             } else {
                 stripQuotes(catchExceptionNames.get(e), localData, writer);
@@ -218,7 +226,7 @@ public class TryActionItem extends ActionItem implements Block {
     public List<BreakItem> getBreaks() {
         List<BreakItem> ret = new ArrayList<>();
         for (GraphTargetItem ti : tryCommands) {
-            if (ti instanceof ContinueItem) {
+            if (ti instanceof BreakItem) {
                 ret.add((BreakItem) ti);
             }
             if (ti instanceof Block) {
@@ -237,7 +245,7 @@ public class TryActionItem extends ActionItem implements Block {
         }
         for (List<GraphTargetItem> commands : catchCommands) {
             for (GraphTargetItem ti : commands) {
-                if (ti instanceof ContinueItem) {
+                if (ti instanceof BreakItem) {
                     ret.add((BreakItem) ti);
                 }
                 if (ti instanceof Block) {

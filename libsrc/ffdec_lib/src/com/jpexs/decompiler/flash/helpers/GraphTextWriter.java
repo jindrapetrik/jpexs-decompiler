@@ -38,6 +38,24 @@ public abstract class GraphTextWriter {
      */
     private Map<String, DottedChain> generatedNamespaces;
 
+    private NamespaceAliases namespaceAliases;
+
+    public NamespaceAliases getNamespaceAliases() {
+        return namespaceAliases;
+    }
+
+    public void setNamespaceAliases(NamespaceAliases namespaceAliases) {
+        this.namespaceAliases = namespaceAliases;
+    }
+
+    public DottedChain getNamespaceAlias(Multiname multiname) {
+        return namespaceAliases == null ? null : namespaceAliases.getMemberAlias(multiname);
+    }
+
+    public DottedChain getNamespaceAlias(int namespaceIndex) {
+        return namespaceAliases == null ? null : namespaceAliases.getAlias(namespaceIndex);
+    }
+
     public Map<String, DottedChain> getGeneratedNamespaces() {
         return generatedNamespaces;
     }

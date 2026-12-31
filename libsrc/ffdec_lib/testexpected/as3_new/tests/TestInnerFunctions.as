@@ -55,7 +55,7 @@ package tests
                returns null
                
                body
-                  maxstack 2
+                  maxstack 3
                   localcount 3
                   initscopedepth 5
                   maxscopedepth 7
@@ -107,10 +107,13 @@ package tests
                      pushbyte 8
                      setslot 2
             ofs003a:
-                     findpropstrict Multiname("innerFunc",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestInnerFunctions"),ProtectedNamespace("tests:TestInnerFunctions"),StaticProtectedNs("tests:TestInnerFunctions"),PrivateNamespace("TestInnerFunctions.as$0")])
+                     getscopeobject 1
+                     getslot 3
+                     getglobalscope
                      getscopeobject 1
                      getslot 1
-                     callpropvoid Multiname("innerFunc",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestInnerFunctions"),ProtectedNamespace("tests:TestInnerFunctions"),StaticProtectedNs("tests:TestInnerFunctions"),PrivateNamespace("TestInnerFunctions.as$0")]), 1
+                     call 1
+                     pop
                      returnvoid
                   end ; code
                end ; body

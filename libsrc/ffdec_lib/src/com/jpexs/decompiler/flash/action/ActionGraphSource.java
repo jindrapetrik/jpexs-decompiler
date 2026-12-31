@@ -17,6 +17,8 @@
 package com.jpexs.decompiler.flash.action;
 
 import com.jpexs.decompiler.flash.BaseLocalData;
+import com.jpexs.decompiler.flash.action.swf5.ActionWith;
+import com.jpexs.decompiler.flash.action.swf7.ActionTry;
 import com.jpexs.decompiler.flash.exporters.modes.ScriptExportMode;
 import com.jpexs.decompiler.graph.Graph;
 import com.jpexs.decompiler.graph.GraphPart;
@@ -45,6 +47,12 @@ public class ActionGraphSource extends GraphSource {
      * Actions
      */
     private final ActionList actions;
+
+    /** Complete script, including bytes beyond the current container's end. */
+    private List<Action> completeActions;
+
+    /** Jumps from this with/try section to the enclosing loops, null when there are none. */
+    private ActionOuterJumps outerJumps;
 
     /**
      * SWF version
@@ -95,6 +103,38 @@ public class ActionGraphSource extends GraphSource {
         return actions;
     }
 
+    List<Action> getCompleteActions() {
+        return completeActions;
+    }
+
+    void setCompleteActions(List<Action> completeActions) {
+        this.completeActions = completeActions;
+    }
+
+    void setOuterJumps(ActionOuterJumps outerJumps) {
+        this.outerJumps = outerJumps;
+    }
+
+    @Override
+    public HashMap<Integer, List<Integer>> visitCode(List<Integer> alternateEntries) throws InterruptedException {
+        HashMap<Integer, List<Integer>> refs = super.visitCode(alternateEntries);
+        for (int ip = 0; ip < size(); ip++) {
+            Action action = actions.get(ip);
+            if (refs.get(ip).isEmpty() || action.isIgnored() || !(action instanceof ActionWith || action instanceof ActionTry)) {
+                continue;
+            }
+            // A break/continue inside the section needs a part to jump to
+            int endIp = adr2pos(ActionOuterJumps.getEndAddress(action), true);
+            for (long address : ActionOuterJumps.getTargets(action, actions, ip + 1, endIp)) {
+                List<Integer> targetRefs = refs.get(adr2pos(address, true));
+                if (targetRefs != null && !targetRefs.isEmpty()) {
+                    targetRefs.add(ip);
+                }
+            }
+        }
+        return refs;
+    }
+
     /**
      * Constructs new ActionGraphSource
      *
@@ -110,6 +150,7 @@ public class ActionGraphSource extends GraphSource {
     public ActionGraphSource(String path, boolean insideDoInitAction, List<Action> actions, int version, HashMap<Integer, String> registerNames, HashMap<String, GraphTargetItem> variables, HashMap<String, GraphTargetItem> functions, String charset, int startIp) {
         this.startIp = startIp;
         this.actions = actions instanceof ActionList ? (ActionList) actions : new ActionList(actions, charset);        
+        this.completeActions = actions;
         this.version = version;
         this.registerNames = registerNames;
         this.variables = variables;
@@ -249,6 +290,9 @@ public class ActionGraphSource extends GraphSource {
      */
     @Override
     public int adr2pos(long adr) {
+        if (outerJumps != null && outerJumps.getPosition(adr) != null) {
+            return outerJumps.getPosition(adr);
+        }
         if (posCache == null) {
             rebuildCache();
         }
@@ -276,6 +320,9 @@ public class ActionGraphSource extends GraphSource {
      */
     @Override
     public int adr2pos(long adr, boolean nearest) {
+        if (outerJumps != null && outerJumps.getPosition(adr) != null) {
+            return outerJumps.getPosition(adr);
+        }
         if (posCache == null) {
             rebuildCache();
         }

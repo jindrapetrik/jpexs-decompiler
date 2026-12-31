@@ -171,4 +171,43 @@ public class ActionScript2CompilerTest extends ActionScript2TestBase {
                 + "Push undefined, undefined\n"
                 + "Trace");
     }
+
+    @Test
+    public void multipleVariablesInOneVar() {
+        testCompilation("var a = 1, b:Number, c = 3;\n"
+                + "for (var i = 0, j = c; i < j; i++, j--) {\n"
+                + "   trace(i);\n"
+                + "}", "ConstantPool \"a\", \"b\", \"c\", \"i\", \"j\"\n"
+                + "Push \"a\", 1\n"
+                + "DefineLocal\n"
+                + "Push \"b\"\n"
+                + "DefineLocal2\n"
+                + "Push \"c\", 3\n"
+                + "DefineLocal\n"
+                + "Push \"i\", 0\n"
+                + "DefineLocal\n"
+                + "Push \"j\", \"c\"\n"
+                + "GetVariable\n"
+                + "DefineLocal\n"
+                + "label_1:Push \"i\"\n"
+                + "GetVariable\n"
+                + "Push \"j\"\n"
+                + "GetVariable\n"
+                + "Less2\n"
+                + "Not\n"
+                + "If label_2\n"
+                + "Push \"i\"\n"
+                + "GetVariable\n"
+                + "Trace\n"
+                + "Push \"i\", \"i\"\n"
+                + "GetVariable\n"
+                + "Increment\n"
+                + "SetVariable\n"
+                + "Push \"j\", \"j\"\n"
+                + "GetVariable\n"
+                + "Decrement\n"
+                + "SetVariable\n"
+                + "Jump label_1\n"
+                + "label_2:");
+    }
 }

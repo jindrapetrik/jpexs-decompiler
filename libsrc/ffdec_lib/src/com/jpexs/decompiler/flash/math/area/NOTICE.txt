@@ -8,3 +8,4 @@ floating-point arithmetic and the local OpenJDK quadratic solver, and
 returns an empty area for a degenerate single-edge input. The port also adds
 collection type parameters. The sweep emits finished contours as it goes and
 coalesces adjoining slices on open chains instead of prematurely closing them.
+The non-zero sweep also detects spans where even-odd filling would differ.

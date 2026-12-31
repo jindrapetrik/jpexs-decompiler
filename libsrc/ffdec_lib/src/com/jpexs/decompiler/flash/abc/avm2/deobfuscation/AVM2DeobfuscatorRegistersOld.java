@@ -127,7 +127,7 @@ public class AVM2DeobfuscatorRegistersOld extends AVM2DeobfuscatorSimpleOld {
             ignoredRegs.add(i);
         }
 
-        // Without branches or removable function literals, deobfuscation cannot
+        // Without conditional branches or removable function literals, deobfuscation cannot
         // discard a later assignment. Avoid speculative copies of the entire
         // method for registers that are already known to need a rollback.
         ignoredRegs.addAll(getRepeatedlyAssignedRegisters(body));
@@ -193,12 +193,14 @@ public class AVM2DeobfuscatorRegistersOld extends AVM2DeobfuscatorSimpleOld {
     }
 
     /**
-     * Finds registers that cannot be inlined in straight-line code.
-     * Control-flow changes must retain the speculative algorithm: an assignment
+     * Finds registers that cannot be inlined on a single execution path.
+     * Dead instructions must have been removed first. Unconditional jumps can
+     * reorder blocks, but cannot discard another reachable assignment.
+     * Conditional branches must retain the speculative algorithm: an assignment
      * in a dead branch may disappear after constant folding.
      *
      * @param body Method body
-     * @return Registers with repeated assignments, or an empty set for control flow
+     * @return Registers with repeated assignments, or an empty set for conditional control flow
      */
     static Set<Integer> getRepeatedlyAssignedRegisters(MethodBody body) {
         Set<Integer> assigned = new HashSet<>();
@@ -207,7 +209,7 @@ public class AVM2DeobfuscatorRegistersOld extends AVM2DeobfuscatorSimpleOld {
             return repeated;
         }
         for (AVM2Instruction ins : body.getCode().code) {
-            if (ins.isBranch() || ins.definition instanceof JumpIns
+            if ((ins.isBranch() && !(ins.definition instanceof JumpIns))
                     || ins.definition instanceof NewFunctionIns) {
                 return new HashSet<>();
             }

@@ -96,11 +96,15 @@ public class Debugger {
         }
 
         public int getVersionMinor() {
-            return Integer.parseInt(getParameter("debug.version.major", "0"));
+            return Integer.parseInt(getParameter("debug.version.minor", "0"));
         }
 
         public boolean hasMsgType() {
             return getVersionMajor() > 1 || getVersionMinor() > 0;
+        }
+
+        private boolean hasRequestIds() {
+            return getVersionMajor() > 1 || getVersionMinor() >= 4;
         }
 
         public DebugHandler(int serverPort, Socket s) {
@@ -131,6 +135,32 @@ public class Debugger {
             os.write((data.length >> 8) & 0xff);
             os.write(data.length & 0xff);
             os.write(data);
+        }
+
+        private int readRequestId(InputStream is) throws IOException {
+            if (!hasRequestIds()) {
+                return 0;
+            }
+            int requestId = 0;
+            for (int i = 0; i < 4; i++) {
+                requestId = (requestId << 8) | readType(is);
+            }
+            return requestId;
+        }
+
+        private void writeResponse(OutputStream os, int requestId, byte[] data) throws IOException {
+            // Opening a new movie can finish on a different thread while the
+            // socket thread is already replying to another loader.
+            synchronized (os) {
+                if (hasRequestIds()) {
+                    os.write((requestId >>> 24) & 0xff);
+                    os.write((requestId >>> 16) & 0xff);
+                    os.write((requestId >>> 8) & 0xff);
+                    os.write(requestId & 0xff);
+                }
+                writeBytes(os, data);
+                os.flush();
+            }
         }
 
         private byte[] readBytes(InputStream is) throws IOException {
@@ -268,6 +298,7 @@ public class Debugger {
                                 logger.finer("listeners informed");
                                 break;
                             case MSG_REQUEST_BYTEARRAY:
+                                int bytesRequestId = readRequestId(is);
                                 logger.finer("checking listeners for data...");
                                 boolean dataFound = false;
                                 for (DebugListener l : listeners) {
@@ -275,7 +306,7 @@ public class Debugger {
                                     if (data != null) {
                                         logger.finer("found listener with data");
                                         logger.log(Level.FINER, "writing data.length = {0}", data.length);
-                                        writeBytes(os, data);
+                                        writeResponse(os, bytesRequestId, data);
                                         logger.finer("data written");
                                         dataFound = true;
                                         break;
@@ -283,9 +314,8 @@ public class Debugger {
                                 }
                                 if (!dataFound) {
                                     logger.finer("listener not found, writing empty array");
-                                    writeBytes(os, new byte[0]);
+                                    writeResponse(os, bytesRequestId, new byte[0]);
                                 }
-                                os.flush();
                                 logger.finer("listeners checked");
                                 break;
                             case MSG_LOADER_URL_INFO:
@@ -298,11 +328,13 @@ public class Debugger {
                                 logger.finer("listeners informed");
                                 break;
                             case MSG_LOADER_MODIFY_BYTES:
+                                int loaderRequestId = readRequestId(is);
                                 logger.finer("reading url(string)...");
                                 String url = readString(is);
                                 logger.finer("reading bytes...");
                                 byte[] inputBytes = readBytes(is);
 
+                                logger.log(Level.FINER, "input length = {0}", inputBytes.length);
                                 logger.finer("checking listeners for data...");
                                 boolean modifyDataFound = false;
                                 for (DebugListener l : listeners) {
@@ -314,8 +346,7 @@ public class Debugger {
                                                     logger.finer("got modified data");
                                                     logger.log(Level.FINER, "writing data.length = {0}", data.length);
                                                     try {
-                                                        writeBytes(os, data);
-                                                        os.flush();
+                                                        writeResponse(os, loaderRequestId, data);
                                                     } catch (IOException ex) {
                                                         Logger.getLogger(Debugger.class.getName()).log(Level.SEVERE, null, ex);
                                                     }
@@ -324,7 +355,7 @@ public class Debugger {
                                                 } else {
                                                     logger.finer("got empty modified data, writing original array");
                                                     try {
-                                                        writeBytes(os, inputBytes);
+                                                        writeResponse(os, loaderRequestId, inputBytes);
                                                     } catch (IOException ex) {
                                                         Logger.getLogger(Debugger.class.getName()).log(Level.SEVERE, null, ex);
                                                     }
@@ -338,10 +369,9 @@ public class Debugger {
                                 }
                                 if (!modifyDataFound) {
                                     logger.finer("listener not found, writing original array");
-                                    writeBytes(os, inputBytes);
+                                    writeResponse(os, loaderRequestId, inputBytes);
                                     logger.finer("data written");
                                 }
-                                os.flush();
                                 logger.finer("listeners checked");
                                 break;
                         }

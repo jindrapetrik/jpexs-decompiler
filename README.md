@@ -15,6 +15,17 @@ In the past (before 2018), we were using *free-decompiler.com* domain as homepag
 For downloading the app, see [latest release](https://github.com/jindrapetrik/jpexs-decompiler/releases/latest).
 Older versions and nightly builds are available at the [releases section](https://github.com/jindrapetrik/jpexs-decompiler/releases)
 
+### Command-line package
+For scripts and CI, download `ffdec_cli_<version>.zip` from the release assets.
+Extract the entire archive and run the following command with Java 8 or later:
+
+```sh
+java -jar ffdec-cli.jar -help
+```
+
+Keep `ffdec.jar`, `lib/` and `flashlib/` next to `ffdec-cli.jar`. The two JARs share the command parser.
+The package omits the desktop launchers and editor dependencies. Use the full distribution for commands that open a window.
+
 ### How to install
 See [installation section of the wiki](https://github.com/jindrapetrik/jpexs-decompiler/wiki/Installation)
 
@@ -56,6 +67,12 @@ To only build, execute build task:
 ```
 ant build
 ```
+
+To build the command-line ZIP in `releases/` and test it in a separate directory, run:
+```
+ant build test-cli-archive
+```
+Use `ant archive-cli` to package an existing `dist/` directory.
 
 ### Building libraries
 
@@ -103,9 +120,12 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) for details on our code of conduc
 
 ## Versioning
 
-Versions are in format `x.y.z`, for example `9.1.2`.
+Versions are in the format `yy.x.z`, for example `26.1.2`.
 For the versions available, see the [tags on this repository](https://github.com/jindrapetrik/jpexs-decompiler/tags).
-We try to use semantic versioning.
+
+* `yy` = year of release
+* `x` = version containing new features
+* `z` = patch including bug fixes
 
 Nightly builds have additional suffix `_nightlyN` where `N` is number which increments with every (automatic) nightly release
 and does not depend on the `x.y.z` numbers. (This means nightly number is *NOT* reset to 0 when releasing stable)
@@ -140,7 +160,7 @@ The application was made in Czech Republic.
 * **koiru** - japanese translation
 * **J. Kramer** - dutch translation
 * **Andrew Poženel** - slovenian translation
-* **GitHub Copilot (Claude AI)** - german, slovak translation
+* **AI** - german, slovak translation
 
 ## Contact
 If you want to report a problem or request new feature, use our issue tracker at [https://www.free-decompiler.com/flash/issues](https://www.free-decompiler.com/flash/issues)

@@ -103,7 +103,7 @@ NumberLiteral = (0 | -?[1-9][0-9]*) [ui]?
 PositiveNumberLiteral = 0 | [1-9][0-9]*
    
 /* floating point literals */        
-FloatLiteral =  -?({FLit1}|{FLit2}|{FLit3}) {Exponent}? [mdf]?
+FloatLiteral =  (-?({FLit1}|{FLit2}|{FLit3}) {Exponent}? [mdf]?) | -?Infinity | NaN | nan | -?inf
 
 FLit1    = [0-9]+ \. [0-9]* 
 FLit2    = \. [0-9]+ 
@@ -303,7 +303,18 @@ ExceptionTarget = "exceptiontarget "{PositiveNumberLiteral}":"
   {NumberLiteral}            {                                 
                                 return new ParsedSymbol(yychar(), ParsedSymbol.TYPE_NUMBER, yytext());                                  
                              }
-  {FloatLiteral}             { return new ParsedSymbol(yychar(), ParsedSymbol.TYPE_NUMBER, yytext());  }
+  {FloatLiteral}             { 
+                                String num = yytext(); 
+                                if ("inf".equals(num)) {
+                                    num = "Infinity";
+                                } 
+                                if ("-inf".equals(num)) {
+                                    num = "-Infinity";
+                                } 
+                                if ("nan".equals(num)) {
+                                    num = "NaN";
+                                }
+                                return new ParsedSymbol(yychar(), ParsedSymbol.TYPE_NUMBER, num);  }
   {Identifier}            { return new ParsedSymbol(yychar(), ParsedSymbol.TYPE_IDENTIFIER, yytext());  }
   {LineTerminator}      {yybegin(YYINITIAL);}
   {Comment}             {return new ParsedSymbol(yychar(), ParsedSymbol.TYPE_COMMENT, yytext().substring(1));}

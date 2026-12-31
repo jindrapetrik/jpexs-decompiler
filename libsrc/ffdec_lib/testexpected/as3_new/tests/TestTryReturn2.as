@@ -122,7 +122,7 @@ package tests
                      coerce_a
                      setlocal2
                      pushbyte 0
-                     jump ofs00b6
+                     jump ofs00bb
                      label
                      pop
             ofs004a:
@@ -138,7 +138,7 @@ package tests
                      coerce_a
                      setlocal2
                      pushbyte 1
-                     jump ofs00b6
+                     jump ofs00bb
                      label
                      pop
             ofs0063:
@@ -147,7 +147,7 @@ package tests
                      kill 2
                      returnvalue
             ofs0068:
-                     jump ofs0095
+                     jump ofs0098
             ofs006c:
                      getlocal0
                      pushscope
@@ -155,92 +155,72 @@ package tests
                      pushscope
                      newcatch 0
                      dup
-                     setlocal2
+                     setlocal3
                      dup
                      pushscope
                      swap
                      setslot 1
                      getscopeobject 1
                      getslot 5
-                     iffalse ofs0092
+                     iffalse ofs0095
                      pushstring "C"
                      coerce_a
                      setlocal2
+                     popscope
+                     kill 3
                      pushbyte 2
-                     jump ofs00b6
+                     jump ofs00bb
                      label
                      pop
-            ofs008d:
+            ofs0090:
                      label
                      getlocal2
                      kill 2
                      returnvalue
-            ofs0092:
-                     popscope
-                     kill 2
             ofs0095:
+                     popscope
+                     kill 3
+            ofs0098:
                      pushbyte -1
-            ofs0097:
-                     jump ofs00b6
-            ofs009b:
+            ofs009a:
+                     jump ofs00bb
+            ofs009e:
                      getlocal0
                      pushscope
                      getlocal1
                      pushscope
                      newcatch 1
                      dup
-                     setlocal2
+                     setlocal3
                      pushscope
                      popscope
-                     kill 2
+                     kill 3
                      coerce_a
-                     setlocal3
+                     setlocal 4
                      pushbyte 3
-                     jump ofs00b6
+                     jump ofs00bb
                      label
                      pop
-            ofs00b1:
+            ofs00b5:
                      label
-                     getlocal3
-                     kill 3
+                     getlocal 4
+                     kill 4
                      throw
-            ofs00b6:
+            ofs00bb:
                      getscopeobject 1
                      getslot 3
-                     iffalse ofs00d1
+                     iffalse ofs00c6
                      pushstring "D"
-                     coerce_a
-                     setlocal 4
-                     pushbyte 4
-                     jump ofs00c9
-            ofs00c9:
-                     label
-                     pop
-            ofs00cb:
-                     label
-                     getlocal 4
-                     kill 4
                      returnvalue
-            ofs00d1:
+            ofs00c6:
                      getscopeobject 1
                      getslot 4
-                     iffalse ofs00ec
+                     iffalse ofs00d1
                      pushstring "E"
-                     coerce_a
-                     setlocal 4
-                     pushbyte 5
-                     jump ofs00e4
-            ofs00e4:
-                     label
-                     pop
-            ofs00e6:
-                     label
-                     getlocal 4
-                     kill 4
                      returnvalue
-            ofs00ec:
-                     lookupswitch ofs0103, [ofs004a, ofs0063, ofs008d, ofs00b1, ofs00cb, ofs00e6]
-            ofs0103:
+            ofs00d1:
+                     lookupswitch ofs00e2, [ofs004a, ofs0063, ofs0090, ofs00b5]
+            ofs00e2:
                      findpropstrict Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestTryReturn2"),ProtectedNamespace("tests:TestTryReturn2"),StaticProtectedNs("tests:TestTryReturn2"),PrivateNamespace("TestTryReturn2.as$0")])
                      pushstring "after"
                      callpropvoid Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestTryReturn2"),ProtectedNamespace("tests:TestTryReturn2"),StaticProtectedNs("tests:TestTryReturn2"),PrivateNamespace("TestTryReturn2.as$0")]), 1
@@ -248,7 +228,7 @@ package tests
                      returnvalue
                   end ; code
                   try from ofs0036 to ofs0068 target ofs006c type QName(PackageNamespace(""),"Error") name QName(PackageNamespace(""),"e") end
-                  try from ofs0036 to ofs0097 target ofs009b type null name null end
+                  try from ofs0036 to ofs009a target ofs009e type null name null end
                end ; body
             end ; method
          }

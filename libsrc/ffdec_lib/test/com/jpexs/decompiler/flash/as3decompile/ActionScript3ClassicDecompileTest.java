@@ -1827,6 +1827,18 @@ public class ActionScript3ClassicDecompileTest extends ActionScript3DecompileTes
     }
 
     @Test
+    public void testNaN() {
+        decompileMethod("classic", "testNaN", "var f:Function = function(val:Number = NaN, val2:Number = Infinity, val3:Number = -Infinity):Number\r\n"
+                + "{\r\n"
+                + "var a:Number = NaN;\r\n"
+                + "var b:Number = Infinity;\r\n"
+                + "var c:Number = -Infinity;\r\n"
+                + "return a;\r\n"
+                + "};\r\n",
+                 false);
+    }
+
+    @Test
     public void testNamedAnonFunctions() {
         decompileMethod("classic", "testNamedAnonFunctions", "var test:* = function testFunc(param1:*, param2:int, param3:Array):Boolean\r\n"
                 + "{\r\n"

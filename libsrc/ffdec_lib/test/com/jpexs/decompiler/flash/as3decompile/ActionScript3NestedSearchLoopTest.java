@@ -38,7 +38,7 @@ import org.testng.annotations.Test;
 
 /**
  * ASC merges inner while-search breaks with the outer for-each continue.
- * Decompilation must recover {@code while (cond)} without inventing
+ * Decompilation must recover conditional loops without inventing
  * {@code loopN:} / {@code continue loopN}.
  */
 public class ActionScript3NestedSearchLoopTest extends ActionScript3DecompileTestBase {
@@ -80,8 +80,8 @@ public class ActionScript3NestedSearchLoopTest extends ActionScript3DecompileTes
         assertFalse(actual.contains("continue loop0"), actual);
         assertFalse(actual.contains("while(true)"), actual);
 
-        // removeMatches: splice stays in the match branch of while (i < length)
-        assertTrue(actual.contains("while(_loc2_ < items.length)"), actual);
+        // removeMatches: splice stays in the match branch of the counted loop.
+        assertTrue(actual.contains("for(_loc2_ = 0; _loc2_ < items.length; _loc2_++)"), actual);
         assertTrue(actual.contains("items.splice(_loc2_,1)"), actual);
 
         // fillCache: assignment stays before break inside while (i < length)

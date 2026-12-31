@@ -253,7 +253,7 @@ public class CLIPACTIONRECORD implements ASMSource, Serializable, HasSwfAndTag {
      */
     @Override
     public String toString() {
-        return "CLIPACTIONRECORD " + eventFlags.getHeader(keyCode, false);
+        return "CLIPACTIONRECORD " + getHeader();
     }
 
     /**
@@ -262,12 +262,7 @@ public class CLIPACTIONRECORD implements ASMSource, Serializable, HasSwfAndTag {
      * @return String representation of events
      */
     public String getHeader() {
-        String ret;
-        ret = eventFlags.toString();
-        if (eventFlags.clipEventKeyPress) {
-            ret = ret.replace("keyPress", "keyPress<" + keyCode + ">");
-        }
-        return ret;
+        return eventFlags.getHeader(keyCode, false);
     }
 
     /**
@@ -375,7 +370,7 @@ public class CLIPACTIONRECORD implements ASMSource, Serializable, HasSwfAndTag {
 
     @Override
     public GraphTextWriter getActionSourcePrefix(GraphTextWriter writer) {
-        writer.appendNoHilight(eventFlags.getHeader(keyCode, false));
+        writer.appendNoHilight(getHeader());
         writer.appendNoHilight("{").newLine();
         return writer.indent();
     }

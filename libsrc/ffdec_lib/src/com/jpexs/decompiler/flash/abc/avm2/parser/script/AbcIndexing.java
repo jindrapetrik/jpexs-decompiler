@@ -792,6 +792,55 @@ public final class AbcIndexing {
     }
 
     /**
+     * Finds an unambiguous package class declared in the same SWF.
+     * @param from ABC containing the name
+     * @param name Class name
+     * @return Class index, or null if the binding cannot be verified
+     */
+    public static ClassIndex findUniquePackageClass(ABC from, Multiname name) {
+        if (name == null || name.kind != Multiname.QNAME || name.name_index <= 0 || from.parentTag == null) {
+            return null;
+        }
+        Namespace ns = name.getNamespace(from.constants);
+        if (ns == null || ns.kind != Namespace.KIND_PACKAGE) {
+            return null;
+        }
+        SWF swf = from.getSwf();
+        if (swf == null) {
+            return null;
+        }
+        String rawName = from.constants.getString(name.name_index);
+        ClassIndex match = null;
+        for (ABCContainerTag tag : swf.getAbcList()) {
+            ABC candidate = tag.getABC();
+            if (candidate.constants.getStringId(rawName, false) <= 0) {
+                continue;
+            }
+            for (int i = 0; i < candidate.script_info.size(); i++) {
+                for (Trait trait : candidate.script_info.get(i).traits.traits) {
+                    if (trait.deleted || !name.hasSamePackageQName(from.constants, trait.getName(candidate), candidate.constants)) {
+                        continue;
+                    }
+                    if (match != null || !(trait instanceof TraitClass)) {
+                        return null;
+                    }
+                    int index = ((TraitClass) trait).class_info;
+                    if (index < 0 || index >= candidate.instance_info.size()) {
+                        return null;
+                    }
+                    InstanceInfo instance = candidate.instance_info.get(index);
+                    if (instance.deleted || instance.isInterface()
+                            || !name.hasSamePackageQName(from.constants, instance.getName(candidate.constants), candidate.constants)) {
+                        return null;
+                    }
+                    match = new ClassIndex(index, candidate, null, i);
+                }
+            }
+        }
+        return match;
+    }
+
+    /**
      * Finds property type or call type.
      * @param abc ABC
      * @param cls Class
@@ -1299,8 +1348,13 @@ public final class AbcIndexing {
         for (ClassIndex cindex : addedClasses) {
             int parentClassName = abc.instance_info.get(cindex.index).super_index;
             if (parentClassName > 0) {
-                TypeItem parentClass = new TypeItem(abc.constants.getMultiname(parentClassName).getNameWithNamespace(new LinkedHashSet<>(), abc, abc.constants, true));
-                ClassIndex parentClassIndex = findClass(parentClass, abc, null);
+                Multiname parentName = abc.constants.getMultiname(parentClassName);
+                //A private parent is a class outside of the package in the same script
+                boolean isPrivate = parentName.getSimpleNamespaceKind(abc.constants) == Namespace.KIND_PRIVATE;
+                GraphTargetItem parentClass = isPrivate
+                        ? multinameToType(new LinkedHashSet<>(), parentClassName, abc, abc.constants)
+                        : new TypeItem(parentName.getNameWithNamespace(new LinkedHashSet<>(), abc, abc.constants, true));
+                ClassIndex parentClassIndex = findClass(parentClass, abc, isPrivate ? cindex.scriptIndex : null);
                 if (parentClassIndex == null) {
                     //Parent class can be deleted, do not check. TODO: handle this better
                     //throw new RuntimeException("Parent class " + parentClass + " definition not found!");

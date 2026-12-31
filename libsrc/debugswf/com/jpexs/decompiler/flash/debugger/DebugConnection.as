@@ -2,6 +2,7 @@
 	
 	import flash.net.Socket;
 	import flash.utils.ByteArray;
+	import flash.utils.Dictionary;
 	import flash.events.Event;
 	import flash.display.Sprite;
 	import flash.utils.getTimer;
@@ -14,18 +15,16 @@
 		private static var inited:Boolean = false;
 		private static var name:String;
 		private static var failed:Boolean = false;
-        private static var fillByteArrays = [];
-        private static var fillByteArraysEvents = [];
-        private static var lenBytes:Array = [
-            -1, -1, -1, -1
-        ];
-        private static var lenBytePos:int = 0;
+        private static var pendingResponses:Dictionary = new Dictionary();
+        private static var nextRequestId:uint = 0;
+        private static var responseHeader:ByteArray = new ByteArray();
+        private static var responseId:uint;
         private static var len:int = 0;
         private static var readBa:ByteArray;
         
         
 		public static const DEBUG_VERSION_MAJOR = 1;
-		public static const DEBUG_VERSION_MINOR = 3;
+		public static const DEBUG_VERSION_MINOR = 4;
 		
 		public static const MSG_STRING = 0;
 		public static const MSG_LOADER_URL = 1;
@@ -134,39 +133,59 @@
         
         
         private static function onSocketData(event:ProgressEvent):void {
-			while (s.bytesAvailable > 0) {
-                if (lenBytePos < 4) {
-					lenBytes[lenBytePos] = s.readUnsignedByte();
-					lenBytePos++;
-					if (lenBytePos == 4) {
-						len = (lenBytes[0]<<24)+(lenBytes[1]<<16)+(lenBytes[2]<<8)+lenBytes[3];
-						readBa = new ByteArray();
-					}
-				} else {
-					var readLen:int = s.bytesAvailable <= len ? s.bytesAvailable : len;
-					s.readBytes(readBa, readBa.length, readLen);                
-					len -= readLen;
-                    if (len == 0) {                 
-                        lenBytePos = 0;
-						var ba:ByteArray = fillByteArrays.pop();
-						var pos = ba.position;
-						ba.position = 0;					
-						ba.length = 0;
-						ba.writeBytes(readBa);
-						if (pos > ba.length) {
-							ba.position = ba.length;
-						} else {
-							ba.position = pos;
-						}
-                        if (SHOW_TRACE) trace("debugswf: client " + name + " received bytearray of " + ba.length + " bytes");
-                        var onComplete = fillByteArraysEvents.pop();                        
-                        if (onComplete != null) {
-                            if (SHOW_TRACE) trace("debugswf: client " + name + " calling onComplete");                        
-                            onComplete.call(onComplete);
-                        }
-					}
-				}
-			}
+            while (s.bytesAvailable > 0) {
+                if (readBa == null) {
+                    s.readBytes(responseHeader, responseHeader.length,
+                        Math.min(s.bytesAvailable, 8 - responseHeader.length));
+                    if (responseHeader.length < 8) {
+                        return;
+                    }
+                    responseHeader.position = 0;
+                    responseId = responseHeader.readUnsignedInt();
+                    len = responseHeader.readInt();
+                    responseHeader.length = 0;
+                    if (len < 0) {
+                        throw new Error("Invalid debugger response length");
+                    }
+                    readBa = new ByteArray();
+                }
+                var readLen:int = Math.min(s.bytesAvailable, len);
+                // readBytes(..., 0) means all available bytes, not an empty payload.
+                if (readLen > 0) {
+                    s.readBytes(readBa, readBa.length, readLen);
+                    len -= readLen;
+                }
+                if (len > 0) {
+                    return;
+                }
+                var data:ByteArray = readBa;
+                readBa = null;
+                var pending:Object = pendingResponses[responseId];
+                delete pendingResponses[responseId];
+                if (pending == null) {
+                    continue;
+                }
+                var ba:ByteArray = pending.outputData;
+                var pos:uint = ba.position;
+                ba.position = 0;
+                ba.length = 0;
+                ba.writeBytes(data);
+                ba.position = Math.min(pos, ba.length);
+                if (SHOW_TRACE) trace("debugswf: client " + name + " received bytearray of " + ba.length + " bytes");
+                var onComplete:Function = pending.onComplete;
+                if (onComplete != null) {
+                    if (SHOW_TRACE) trace("debugswf: client " + name + " calling onComplete");
+                    onComplete.call(onComplete);
+                }
+            }
+        }
+
+        private static function registerResponse(outputData:ByteArray, onComplete:Function):uint {
+            do {
+                nextRequestId++;
+            } while (pendingResponses[nextRequestId] != null);
+            pendingResponses[nextRequestId] = {outputData: outputData, onComplete: onComplete};
+            return nextRequestId;
         }
         
 		
@@ -249,14 +268,12 @@
 						writeBytes(msg);
 						break;
 					case MSG_REQUEST_BYTEARRAY:
-                        fillByteArrays.push(msg);
-                        fillByteArraysEvents.push(null);
+                        s.writeUnsignedInt(registerResponse(msg, null));
 						break;
                     case MSG_LOADER_MODIFY_BYTES:
+                        s.writeUnsignedInt(registerResponse(msg["outputData"], msg["onComplete"]));
                         writeString(msg["url"]);
                         writeBytes(msg["inputData"]);
-                        fillByteArraysEvents.push(msg["onComplete"]);
-						fillByteArrays.push(msg["outputData"]); 
                         break;
 				}
 				s.flush();

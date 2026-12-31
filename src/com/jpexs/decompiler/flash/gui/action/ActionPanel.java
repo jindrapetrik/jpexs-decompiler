@@ -678,7 +678,7 @@ public class ActionPanel extends JPanel implements SearchListener<ScriptSearchRe
 
         editor.setShowMarkers(true);
         decompiledEditor.setShowMarkers(Configuration.decompile.get());
-        decompiledEditor.setParser(new ActionScript2SimpleParser(asm.getSwf()));
+        decompiledEditor.setParser(new ActionScript2SimpleParser(asm.getSwf(), asm));
         lastASM = asm;
         lastCode = actions;
         lastDecompiled = decompiledText;

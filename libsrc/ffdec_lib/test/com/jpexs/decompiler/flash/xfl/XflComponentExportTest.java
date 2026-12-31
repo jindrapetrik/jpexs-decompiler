@@ -667,7 +667,7 @@ public class XflComponentExportTest {
             Assert.assertEquals(ComponentConverter.elements(instance, "parametersAsXML").get(0).getFirstChild().getNodeType(),
                     org.w3c.dom.Node.CDATA_SECTION_NODE);
             Assert.assertTrue(source.contains("January,February,March"));
-            Assert.assertFalse(source.contains("on(construct)"));
+            Assert.assertFalse(source.contains("onClipEvent(construct)"));
             SWF runtime = new SWF(new ByteArrayInputStream(files.get("bin/component_runtime.swf")), false);
             int preservedScripts = 0;
             for (Tag tag : swf.getTags()) {
@@ -762,7 +762,7 @@ public class XflComponentExportTest {
             Assert.assertTrue(source.contains("Keep user handler"));
             Assert.assertTrue(source.contains("Keep frame code"));
             Assert.assertTrue(source.contains("DOMCompiledClipInstance"));
-            Assert.assertFalse(source.contains("on(construct)"));
+            Assert.assertFalse(source.contains("onClipEvent(construct)"));
         } finally {
             cleanup(directory);
         }
@@ -773,7 +773,7 @@ public class XflComponentExportTest {
         SWF swf = movie("as2-ui");
         com.jpexs.decompiler.flash.types.CLIPACTIONRECORD record = as2ButtonInstance(swf).getClipActions().clipActionRecords.get(0);
         record.setActions(new com.jpexs.decompiler.flash.action.parser.script.ActionScript2Parser(swf, record)
-                .actionsFromString("on(construct) { label = computeLabel(); }", swf.getCharset()));
+                .actionsFromString("onClipEvent(construct) { label = computeLabel(); }", swf.getCharset()));
         ComponentConverter converter = new ComponentConverter(swf);
         Assert.assertFalse(converter.isComponent(swf.getCharacterByExportName("Button")));
         Assert.assertFalse(converter.isConsumedClipAction(record));
@@ -964,7 +964,7 @@ public class XflComponentExportTest {
             if (fixture.equals("v1-ui")) {
                 Assert.assertTrue(source.contains("First,Second,Third"));
             }
-            Assert.assertFalse(source.contains("on(initialize)"));
+            Assert.assertFalse(source.contains("onClipEvent(initialize)"));
             Assert.assertEquals(bytes(swf), original);
         } finally {
             cleanup(directory);
@@ -1002,7 +1002,7 @@ public class XflComponentExportTest {
                     mxInstances(page.getRoot(), nested);
                     for (FlaRecord instance : nested) {
                         FlaRecord actions = (FlaRecord) instance.get("actions");
-                        Assert.assertTrue(actions == null || !String.valueOf(actions.get("source")).contains("on(initialize)"),
+                        Assert.assertTrue(actions == null || !String.valueOf(actions.get("source")).contains("onClipEvent(initialize)"),
                                 "Empty private SmartClip initializers must not become invalid MX source");
                     }
                 }
@@ -1101,7 +1101,7 @@ public class XflComponentExportTest {
         Assert.assertFalse(new ComponentConverter(swf).isConsumedClipAction(empty));
         empty.eventFlags.clipEventLoad = false;
         empty.setActions(new com.jpexs.decompiler.flash.action.parser.script.ActionScript2Parser(swf, empty)
-                .actionsFromString("on(initialize){trace('Keep private MX handler');}", swf.getCharset()));
+                .actionsFromString("onClipEvent(initialize){trace('Keep private MX handler');}", swf.getCharset()));
         SWF.uncache(empty);
         Assert.assertFalse(new ComponentConverter(swf).isConsumedClipAction(empty));
     }
@@ -1145,7 +1145,7 @@ public class XflComponentExportTest {
         Assert.assertNotNull(button);
         com.jpexs.decompiler.flash.types.CLIPACTIONRECORD record = button.getClipActions().clipActionRecords.get(0);
         record.setActions(new com.jpexs.decompiler.flash.action.parser.script.ActionScript2Parser(swf, record)
-                .actionsFromString("on(initialize){ label = 'Hello'; customMxInit(); }", swf.getCharset()));
+                .actionsFromString("onClipEvent(initialize){ label = 'Hello'; customMxInit(); }", swf.getCharset()));
         Path directory = Files.createTempDirectory("ffdec-v1-custom-init-");
         try {
             Map<String, byte[]> files = export(swf, directory, true, true);
@@ -1230,7 +1230,7 @@ public class XflComponentExportTest {
                     String source = text(file.getValue());
                     if (source.contains("DOMComponentInstance") && source.contains("Keep MX handler")) {
                         Assert.assertTrue(source.contains("Hello"));
-                        Assert.assertFalse(source.contains("on(initialize)"));
+                        Assert.assertFalse(source.contains("onClipEvent(initialize)"));
                         nested = true;
                     }
                 }

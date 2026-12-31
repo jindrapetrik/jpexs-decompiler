@@ -13,7 +13,7 @@ package tests
         });
       }
       
-      private function f(a:int,b:Function) 
+      private function f(a:int,b:Function):void 
       {
       }
    }

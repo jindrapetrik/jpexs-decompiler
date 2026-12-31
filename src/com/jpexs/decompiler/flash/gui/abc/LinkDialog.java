@@ -148,7 +148,6 @@ public class LinkDialog extends JDialog {
         }
 
         populateSWFs(swf, selectedSWFs);
-        noOtherFilesLabel.setVisible(selectedSWFs.isEmpty());
     }
 
     public void show(SWF swf) {
@@ -200,6 +199,7 @@ public class LinkDialog extends JDialog {
             }
             listModel.addElement(new LinkItem(key, swf, selected));
         }
+        noOtherFilesLabel.setVisible(listModel.isEmpty());
         linkList.setModel(listModel);
         pack();
     }

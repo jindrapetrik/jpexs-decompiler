@@ -77,8 +77,9 @@ public class SubtractActionItem extends BinaryOpItem implements CompoundableBina
             writer.append(operator);
             writer.append(" ");
 
+            //printed as unary minus, so the operand binds like a unary operand
             int rightPrecedence = rightSide.getPrecedence();
-            if (rightPrecedence >= precedence && rightPrecedence != GraphTargetItem.NOPRECEDENCE) {
+            if (rightPrecedence > PRECEDENCE_UNARY && rightPrecedence != GraphTargetItem.NOPRECEDENCE) {
                 writer.append("(");
                 rightSide.toString(writer, localData, coerceRight, false);
                 writer.append(")");

@@ -1357,6 +1357,7 @@ public class ActionScript3SimpleParser implements SimpleParser {
                 case USE:
                     expectedType(errors, SymbolType.NAMESPACE);
                     type(new Reference<>(null), errors, thisType, needsActivation, importedClasses, openedNamespaces, variables, abc);
+                    ret = true;
                     break;
                 case WITH:
                     needsActivation.setVal(true);
@@ -1895,6 +1896,11 @@ public class ActionScript3SimpleParser implements SimpleParser {
                         ret = true;
                         allowMemberOrCall = true;
                         break;
+                    case "namespace":
+                        ret = true;
+                        expectedType(errors, SymbolType.INTEGER);
+                        allowMemberOrCall = true;
+                        break;
                     //Both ASs
                     case "dup":
                         expression(errors, thisType, needsActivation, importedClasses, openedNamespaces, registerVars, inFunction, inMethod, isStatic, true, variables, false, abc);
@@ -2037,9 +2043,6 @@ public class ActionScript3SimpleParser implements SimpleParser {
             /*case NAN:
                 ret = true;
                 break;*/
-            case INFINITY:
-                ret = true;
-                break;
             case INTEGER:
                 ret = true;
                 break;

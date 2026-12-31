@@ -16,6 +16,7 @@
  */
 package com.jpexs.decompiler.flash;
 
+import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instruction;
 import com.jpexs.decompiler.flash.abc.avm2.parser.script.NamespaceItem;
 import com.jpexs.decompiler.flash.abc.types.ABCException;
 import com.jpexs.decompiler.flash.abc.types.MethodBody;
@@ -27,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Local data for source generator.
@@ -62,14 +64,14 @@ public class SourceGeneratorLocalData implements Serializable {
     public List<ABCException> exceptions = new ArrayList<>();
 
     /**
-     * List of finally Ids
+     * Code which leaves each opened try, catch, finally or with block
      */
-    public List<Integer> finallyCatches = new ArrayList<>();
+    public List<Supplier<List<AVM2Instruction>>> openedBlocks = new ArrayList<>();
 
     /**
-     * List of finally opened loops
+     * Loops around each opened block
      */
-    public List<List<Long>> finallyOpenedLoops = new ArrayList<>();
+    public List<List<Long>> openedBlocksLoops = new ArrayList<>();
 
     /**
      * Counter of finally uses
@@ -80,6 +82,11 @@ public class SourceGeneratorLocalData implements Serializable {
      * Register number for finally block
      */
     public int finallyRegister = -1;
+
+    /**
+     * Return address of a finally block is on the operand stack
+     */
+    public boolean finallyAddressOnStack = false;
 
     /**
      * Current class base name
@@ -165,16 +172,6 @@ public class SourceGeneratorLocalData implements Serializable {
      * Opened loop ids
      */
     public List<Long> openedLoops = new ArrayList<>();
-
-    /**
-     * Opened loop ids for catch blocks
-     */
-    public List<List<Long>> catchesOpenedLoops = new ArrayList<>();
-
-    /**
-     * Temp registers used in catch blocks
-     */
-    public List<Integer> catchesTempRegs = new ArrayList<>();
 
     /**
      * Document class

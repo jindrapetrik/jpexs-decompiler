@@ -129,13 +129,7 @@ public class SetMemberActionItem extends ActionItem implements SetTypeActionItem
         if (As2ClassMemberScope.canShorten(object, objectName, localData)) {
             stripQuotes(objectName, localData, writer);
         } else {
-            if (((object instanceof DirectValueActionItem) && (((DirectValueActionItem) object).value instanceof Long))) {
-                writer.append("(");
-                object.toString(writer, localData);
-                writer.append(")");
-            } else {
-                object.toString(writer, localData);
-            }
+            appendMemberObject(object, localData, writer);
 
             if ((!(objectName instanceof DirectValueActionItem)) || (!((DirectValueActionItem) objectName).isString()) || (!IdentifiersDeobfuscation.isValidName(false, ((DirectValueActionItem) objectName).toStringNoQuotes(localData)))) {
                 writer.append("[");

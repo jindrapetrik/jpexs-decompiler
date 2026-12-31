@@ -20,11 +20,15 @@ import com.jpexs.decompiler.flash.SourceGeneratorLocalData;
 import com.jpexs.decompiler.flash.abc.avm2.graph.AVM2GraphTargetDialect;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instruction;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.AVM2Instructions;
+import com.jpexs.decompiler.flash.abc.avm2.model.DoubleValueAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.IntegerValueAVM2Item;
+import com.jpexs.decompiler.flash.helpers.GraphTextWriter;
 import com.jpexs.decompiler.graph.CompilationException;
 import com.jpexs.decompiler.graph.GraphSourceItem;
 import com.jpexs.decompiler.graph.GraphTargetItem;
 import com.jpexs.decompiler.graph.SourceGenerator;
 import com.jpexs.decompiler.graph.TypeItem;
+import com.jpexs.decompiler.graph.model.LocalData;
 import com.jpexs.decompiler.graph.model.UnaryOpItem;
 import java.util.List;
 
@@ -43,6 +47,19 @@ public class NegAVM2Item extends UnaryOpItem {
      */
     public NegAVM2Item(GraphSourceItem instruction, GraphSourceItem lineStartIns, GraphTargetItem value) {
         super(AVM2GraphTargetDialect.INSTANCE, instruction, lineStartIns, PRECEDENCE_UNARY, value, "-", "Number");
+    }
+
+    @Override
+    public GraphTextWriter appendTo(GraphTextWriter writer, LocalData localData) throws InterruptedException {
+        boolean startsWithMinus = value instanceof NegAVM2Item || value instanceof PreDecrementAVM2Item
+                || ((value instanceof IntegerValueAVM2Item || value instanceof DoubleValueAVM2Item) && value.getResultAsNumber() < 0);
+        if (!startsWithMinus) {
+            return super.appendTo(writer, localData);
+        }
+        //- followed by - would be read as the decrement operator
+        writer.append("-(");
+        operandToString(value, writer, localData);
+        return writer.append(")");
     }
 
     @Override

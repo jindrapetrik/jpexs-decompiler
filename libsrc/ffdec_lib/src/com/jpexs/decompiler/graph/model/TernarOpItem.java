@@ -76,11 +76,16 @@ public class TernarOpItem extends GraphTargetItem {
 
     @Override
     public GraphTextWriter appendTo(GraphTextWriter writer, LocalData localData) throws InterruptedException {
-        if (expression.getPrecedence() >= precedence) {
+        //A double negation is not written in a condition, so check the precedence of what is under it
+        GraphTargetItem condition = expression;
+        if (condition instanceof NotItem && ((NotItem) condition).getOriginal() instanceof NotItem) {
+            condition = ((NotItem) ((NotItem) condition).getOriginal()).getOriginal();
+        }
+        if (condition.getPrecedence() >= precedence) {
             writer.append("(");
         }
         expression.toString(writer, localData, "Boolean", true);
-        if (expression.getPrecedence() >= precedence) {
+        if (condition.getPrecedence() >= precedence) {
             writer.append(")");
         }
         writer.append(" ? ");

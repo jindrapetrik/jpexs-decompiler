@@ -79,7 +79,7 @@ package tests
                      pushbyte 0
                      setslot 1
             ofs0017:
-                     jump ofs0034
+                     jump ofs0032
             ofs001b:
                      getlocal0
                      pushscope
@@ -93,18 +93,17 @@ package tests
                      swap
                      setslot 1
                      findpropstrict Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestCollidingTry"),ProtectedNamespace("tests:TestCollidingTry"),StaticProtectedNs("tests:TestCollidingTry"),PrivateNamespace("TestCollidingTry.as$0")])
-                     getscopeobject 2
-                     getslot 1
+                     getlex Multiname("e",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestCollidingTry"),ProtectedNamespace("tests:TestCollidingTry"),StaticProtectedNs("tests:TestCollidingTry"),PrivateNamespace("TestCollidingTry.as$0")])
                      callpropvoid Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestCollidingTry"),ProtectedNamespace("tests:TestCollidingTry"),StaticProtectedNs("tests:TestCollidingTry"),PrivateNamespace("TestCollidingTry.as$0")]), 1
                      popscope
                      kill 2
-            ofs0034:
+            ofs0032:
                      findpropstrict Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestCollidingTry"),ProtectedNamespace("tests:TestCollidingTry"),StaticProtectedNs("tests:TestCollidingTry"),PrivateNamespace("TestCollidingTry.as$0")])
                      pushstring "x"
                      callpropvoid Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestCollidingTry"),ProtectedNamespace("tests:TestCollidingTry"),StaticProtectedNs("tests:TestCollidingTry"),PrivateNamespace("TestCollidingTry.as$0")]), 1
-            ofs003b:
-                     jump ofs0058
-            ofs003f:
+            ofs0039:
+                     jump ofs0054
+            ofs003d:
                      getlocal0
                      pushscope
                      getlocal1
@@ -117,19 +116,18 @@ package tests
                      swap
                      setslot 1
                      findpropstrict Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestCollidingTry"),ProtectedNamespace("tests:TestCollidingTry"),StaticProtectedNs("tests:TestCollidingTry"),PrivateNamespace("TestCollidingTry.as$0")])
-                     getscopeobject 2
-                     getslot 1
+                     getlex Multiname("e",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestCollidingTry"),ProtectedNamespace("tests:TestCollidingTry"),StaticProtectedNs("tests:TestCollidingTry"),PrivateNamespace("TestCollidingTry.as$0")])
                      callpropvoid Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestCollidingTry"),ProtectedNamespace("tests:TestCollidingTry"),StaticProtectedNs("tests:TestCollidingTry"),PrivateNamespace("TestCollidingTry.as$0")]), 1
                      popscope
                      kill 2
-            ofs0058:
+            ofs0054:
                      findpropstrict Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestCollidingTry"),ProtectedNamespace("tests:TestCollidingTry"),StaticProtectedNs("tests:TestCollidingTry"),PrivateNamespace("TestCollidingTry.as$0")])
                      pushstring "y"
                      callpropvoid Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestCollidingTry"),ProtectedNamespace("tests:TestCollidingTry"),StaticProtectedNs("tests:TestCollidingTry"),PrivateNamespace("TestCollidingTry.as$0")]), 1
                      returnvoid
                   end ; code
                   try from ofs0011 to ofs0017 target ofs001b type null name QName(PackageNamespace(""),"e") end
-                  try from ofs0034 to ofs003b target ofs003f type null name QName(PackageNamespace(""),"e") end
+                  try from ofs0032 to ofs0039 target ofs003d type null name QName(PackageNamespace(""),"e") end
                end ; body
             end ; method
          }

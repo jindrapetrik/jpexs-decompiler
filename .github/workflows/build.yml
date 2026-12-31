@@ -269,7 +269,7 @@ jobs:
       
       - name: Build and Test (Private)
         if: needs.compute-version.outputs.doRelease == 'false'
-        run: ant build test
+        run: ant build test test-cli-archive
       
       #- name: Set Java 21
       #  if: needs.compute-version.outputs.doRelease == 'true'
@@ -893,6 +893,71 @@ jobs:
         with:
           name: signed_msi
           path: releases/ffdec_${{ needs.compute-version.outputs.verShort }}.msi
+  appimage:
+    name: Build AppImage
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    needs:
+      - compute-version
+      - build
+      - sign_and_msi
+    if: needs.compute-version.outputs.doRelease == 'true'
+    env:
+      FFDEC_VERSION: ${{ needs.compute-version.outputs.verShort }}
+    steps:
+      - name: Install packaging and Java desktop dependencies
+        run: |
+          pacman -Syu --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm git curl wget tar gzip which binutils file patchelf fontconfig libxtst libxrender libxext libxi wayland alsa-lib xorg-server-xvfb
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download distribution
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - name: Download signed FFDec
+        uses: actions/download-artifact@v8
+        with:
+          name: signed_jar
+          path: dist/
+
+      - name: Download signed FFDec library
+        uses: actions/download-artifact@v8
+        with:
+          name: signed_lib_jar
+          path: dist/lib/
+
+      - name: Download JetBrains Runtime SDK
+        run: |
+          set -eu
+          archive=jbrsdk-21.0.13.1-linux-x64-b1163.136.tar.gz
+          curl -fsSL --retry 3 "https://cache-redirector.jetbrains.com/intellij-jbr/$archive" -o "$archive"
+          echo "ea1ea2d7b94f9e598e2867f362a9a33136a272a2f14c153d138085f42f2f8b3e4ef707eb0db69cba98c2b6ff2c605b3e2aea938173a502d854c6f5a50650ece4  $archive" | sha512sum -c -
+          mkdir jre
+          tar -xzf "$archive" --strip-components=1 -C jre
+
+      - name: Build AppImage
+        run: bash cicd_scripts/build_appimage.sh dist jre "$FFDEC_VERSION" "releases/ffdec_${FFDEC_VERSION}.AppImage"
+
+      - name: Test normal startup without FUSE or system Java
+        run: |
+          set -eu
+          test ! -e /dev/fuse
+          if command -v java; then exit 1; fi
+          "./releases/ffdec_${FFDEC_VERSION}.AppImage" -help > "$RUNNER_TEMP/ffdec-appimage-help.txt"
+          grep -F 'JPEXS Free Flash Decompiler' "$RUNNER_TEMP/ffdec-appimage-help.txt"
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: releases/*.AppImage
+
   packages:
     name: Create packages
     runs-on: ubuntu-latest
@@ -903,7 +968,8 @@ jobs:
       - compute-version 
       - build
       - exe
-      - sign_and_msi      
+      - sign_and_msi
+      - appimage
     if: needs.compute-version.outputs.doRelease == 'true'
     steps:
     - name: Checkout
@@ -952,6 +1018,12 @@ jobs:
       uses: actions/download-artifact@v8
       with:
         name: signed_msi
+        path: releases/
+
+    - name: Download AppImage artifact
+      uses: actions/download-artifact@v8
+      with:
+        name: appimage
         path: releases/
           
     - name: Set up JDK
@@ -1006,34 +1078,8 @@ jobs:
         path: resources/com.jpexs.decompiler.flash.metainfo.xml 
       
     - name: Create packages
-      run: ant new-version-set release-no-dist
+      run: ant new-version-set release-no-dist test-cli-archive
 
-    - name: Set up Temurin JRE for AppImage
-      id: appimage-jre
-      uses: actions/setup-java@v5
-      with:
-        distribution: temurin
-        architecture: x64
-        java-version: '21'
-        java-package: jre
-        check-latest: true
-
-    - name: Create and test AppImage
-      env:
-        APPIMAGE_JRE: ${{ steps.appimage-jre.outputs.path }}
-        FFDEC_VERSION: ${{ needs.compute-version.outputs.verShort }}
-      run: |
-        sudo apt-get install -y -qq desktop-file-utils appstream
-        appimagetool="$RUNNER_TEMP/appimagetool-x86_64.AppImage"
-        curl --fail --silent --show-error --location --retry 3 \
-          https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
-          --output "$appimagetool"
-        echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $appimagetool" | sha256sum --check
-        chmod +x "$appimagetool"
-        ant -Dappimage.jre.dir="$APPIMAGE_JRE" -Dappimage.tool="$appimagetool" new-version-set appimage
-        "./releases/ffdec_${FFDEC_VERSION}.AppImage" --appimage-extract-and-run -help > "$RUNNER_TEMP/ffdec-appimage-help.txt"
-        grep -F 'JPEXS Free Flash Decompiler' "$RUNNER_TEMP/ffdec-appimage-help.txt"
-    
     - name: Upload packages
       uses: actions/upload-artifact@v7
       with:
@@ -1143,6 +1189,7 @@ jobs:
           files: |
             releases/ffdec_${{ needs.compute-version.outputs.verShort }}.msi
             releases/ffdec_${{ needs.compute-version.outputs.verShort }}.zip
+            releases/ffdec_cli_${{ needs.compute-version.outputs.verShort }}.zip
             releases/ffdec_${{ needs.compute-version.outputs.verShort }}.deb
             releases/ffdec_${{ needs.compute-version.outputs.verShort }}.AppImage
             releases/ffdec_${{ needs.compute-version.outputs.verShort }}.pkg

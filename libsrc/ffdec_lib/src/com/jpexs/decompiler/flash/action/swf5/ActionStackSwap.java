@@ -24,9 +24,11 @@ import com.jpexs.decompiler.flash.types.annotations.SWFVersion;
 import com.jpexs.decompiler.graph.GraphSourceItemPos;
 import com.jpexs.decompiler.graph.GraphTargetItem;
 import com.jpexs.decompiler.graph.SimpleValue;
+import com.jpexs.decompiler.graph.StackTemporaryResolver;
 import com.jpexs.decompiler.graph.TranslateStack;
 import com.jpexs.decompiler.graph.model.DuplicateItem;
 import com.jpexs.decompiler.graph.model.DuplicateSourceItem;
+import com.jpexs.decompiler.graph.model.PopItem;
 import com.jpexs.decompiler.graph.model.SetTemporaryItem;
 import com.jpexs.decompiler.graph.model.TemporaryItem;
 import com.jpexs.helpers.utf8.Utf8Helper;
@@ -97,8 +99,14 @@ public class ActionStackSwap extends Action {
         }
 
         int temp = localData.maxTempIndex.getVal() + 1;
-        localData.maxTempIndex.setVal(temp);
         stack.finishBlock(output);
+        if (o1 instanceof PopItem || StackTemporaryResolver.containsUnresolvedPop(o1)) {
+            // Read the top expression before saving the operand below it.
+            stack.addToOutput(new SetTemporaryItem(ActionGraphTargetDialect.INSTANCE, this, localData.lineStartInstruction, o1, temp, "swap", 1));
+            o1 = new TemporaryItem(ActionGraphTargetDialect.INSTANCE, this, localData.lineStartInstruction, o1, temp);
+            temp++;
+        }
+        localData.maxTempIndex.setVal(temp);
         stack.addToOutput(new SetTemporaryItem(ActionGraphTargetDialect.INSTANCE, this, localData.lineStartInstruction, o2, temp, "swap", 1));
         stack.push(o1);
         stack.push(new TemporaryItem(ActionGraphTargetDialect.INSTANCE, this, localData.lineStartInstruction, o2, temp));

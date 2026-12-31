@@ -21,6 +21,7 @@ import com.jpexs.decompiler.flash.SWFOutputStream;
 import com.jpexs.decompiler.flash.exporters.commonshape.Matrix;
 import com.jpexs.decompiler.flash.exporters.shape.BitmapExporter;
 import com.jpexs.decompiler.flash.helpers.FontHelper;
+import com.jpexs.decompiler.flash.math.area.BezierArea;
 import com.jpexs.decompiler.flash.tags.base.NeedsCharacters;
 import com.jpexs.decompiler.flash.tags.base.TextTag;
 import com.jpexs.decompiler.flash.types.ColorTransform;
@@ -327,7 +328,8 @@ public abstract class SHAPERECORD implements Cloneable, NeedsCharacters, Seriali
         List<SHAPERECORD> retList = new ArrayList<>();
         Font f = font.deriveFont(fontSize);
         GlyphVector v = FontHelper.createGlyphVector(f, character);
-        Shape shp = v.getOutline();
+        // SWF glyphs use even-odd filling. Resolve overlaps before rounding.
+        Shape shp = BezierArea.forEvenOddFill(v.getOutline());
         double[] points = new double[6];
         int lastX = 0;
         int lastY = 0;

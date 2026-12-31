@@ -11,6 +11,7 @@ package com.jpexs.decompiler.flash.easygui;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotEquals;
+import static org.testng.Assert.assertNotNull;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
@@ -19,6 +20,7 @@ import com.jpexs.decompiler.flash.configuration.Configuration;
 import com.jpexs.decompiler.flash.easygui.TimelineFrameEdits.KeyEdit;
 import com.jpexs.decompiler.flash.gui.AppStrings;
 import com.jpexs.decompiler.flash.gui.MainFrame;
+import com.jpexs.decompiler.flash.gui.TweenCreation;
 import com.jpexs.decompiler.flash.tags.DefineButton2Tag;
 import com.jpexs.decompiler.flash.tags.DefineShapeTag;
 import com.jpexs.decompiler.flash.tags.DefineSpriteTag;
@@ -713,6 +715,29 @@ public class TimelineFrameEditsTest {
     }
 
     @Test
+    public void clearingMiddleKeyframeAllowsTweenToNextSpriteKey() throws Exception {
+        SWF swf = new SWF();
+        int character = shape(swf);
+        DefineSpriteTag sprite = new DefineSpriteTag(swf);
+        swf.addTag(sprite);
+        place(sprite, 1, character, 0, false);
+        endFrame(sprite);
+        place(sprite, 1, -1, 100, true);
+        endFrame(sprite);
+        place(sprite, 1, -1, 200, true);
+        endFrame(sprite);
+
+        TimelineFrameEdits edit = new TimelineFrameEdits(sprite.getTimeline());
+        edit.editKeyframes(cells(1), KeyEdit.CLEAR);
+        edit.apply();
+
+        DepthState held = sprite.getTimeline().getDepthState(1, 1);
+        assertEquals(held.placeFrame.frame, 0);
+        assertEquals(sprite.getTimeline().getDepthState(2, 1).matrix.translateX, 200);
+        assertNotNull(TweenCreation.find(sprite.getTimeline(), held.placeFrame.frame, held.placeObjectTag));
+    }
+
+    @Test
     public void tweenMenuUsesTheClickedSpanAndTheNextPlacementOnThatDepth() throws Exception {
         SWF swf = new SWF();
         int character = shape(swf);
@@ -720,7 +745,7 @@ public class TimelineFrameEditsTest {
         DefineSpriteTag sprite = new DefineSpriteTag(swf);
         swf.addTag(sprite);
         for (Timelined timeline : Arrays.asList(swf, sprite)) {
-            for (int depth = 1; depth <= 5; depth++) {
+            for (int depth = 1; depth <= 6; depth++) {
                 place(timeline, depth, character, 0, false);
             }
             endFrame(timeline);
@@ -730,6 +755,8 @@ public class TimelineFrameEditsTest {
             place(timeline, 2, -1, 200, true);
             place(timeline, 3, otherCharacter, 200, true);
             remove(timeline, 4);
+            remove(timeline, 6);
+            place(timeline, 6, otherCharacter, 200, false);
             endFrame(timeline);
             place(timeline, 4, character, 300, false);
             endFrame(timeline);
@@ -751,6 +778,8 @@ public class TimelineFrameEditsTest {
                 assertFalse(hasMenuItem(body.createFrameMenu(new Point(0, 4)), tweenLabel));
                 body.frameSelect(0, 5, false);
                 assertFalse(hasMenuItem(body.createFrameMenu(new Point(0, 5)), tweenLabel));
+                body.frameSelect(0, 6, false);
+                assertFalse(hasMenuItem(body.createFrameMenu(new Point(0, 6)), tweenLabel));
                 body.frameSelect(2, 1, false);
                 assertFalse(hasMenuItem(body.createFrameMenu(new Point(2, 1)), tweenLabel));
             }

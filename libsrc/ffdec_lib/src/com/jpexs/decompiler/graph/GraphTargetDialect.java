@@ -69,4 +69,18 @@ public abstract class GraphTargetDialect {
     public GraphTargetItem copyCoerce(GraphTargetItem coercedOriginal, GraphTargetItem newValue) {
         return newValue;
     }
+
+    /**
+     * Checks for an assignment, a read and an update (prefix/postfix ++ / --
+     * or += / -=) of the same local register or variable, suitable for a
+     * counted for loop.
+     *
+     * @param initializer Initial assignment (possibly a declaration)
+     * @param counter Counter read in the loop condition
+     * @param update Final command of the loop body
+     * @return True if all three refer to the same counter
+     */
+    public boolean isForLoopCounter(GraphTargetItem initializer, GraphTargetItem counter, GraphTargetItem update) {
+        return false;
+    }
 }

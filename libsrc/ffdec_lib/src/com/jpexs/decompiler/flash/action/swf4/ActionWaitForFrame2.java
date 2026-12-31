@@ -195,13 +195,15 @@ public class ActionWaitForFrame2 extends Action implements ActionStore {
         HashMap<String, GraphTargetItem> variablesBackup = new LinkedHashMap<>(variables);
         HashMap<String, GraphTargetItem> functionsBackup = new LinkedHashMap<>(functions);
         try {
-            body = ActionGraph.translateViaGraph(usedDeobfuscations, false, uninitializedClassTraits, null, insideDoInitAction, true, regNames, variables, functions, skipped, swfVersion, staticOperation, path, getCharset(), 0);
+            body = ActionGraph.translateFrameLoadedBody(usedDeobfuscations, uninitializedClassTraits, null, insideDoInitAction,
+                    regNames, variables, functions, skipped, swfVersion, staticOperation, path, getCharset());
         } catch (SecondPassException spe) {
             variables.clear();
             variables.putAll(variablesBackup);
             functions.clear();
             functions.putAll(functionsBackup);
-            body = ActionGraph.translateViaGraph(usedDeobfuscations, false, uninitializedClassTraits, spe.getData(), insideDoInitAction, true, regNames, variables, functions, skipped, swfVersion, staticOperation, path, getCharset(), 0);
+            body = ActionGraph.translateFrameLoadedBody(usedDeobfuscations, uninitializedClassTraits, spe.getData(), insideDoInitAction,
+                    regNames, variables, functions, skipped, swfVersion, staticOperation, path, getCharset());
         }
         stack.addToOutput(new IfFrameLoadedActionItem(frame, body, this, lineStartAction));
     }

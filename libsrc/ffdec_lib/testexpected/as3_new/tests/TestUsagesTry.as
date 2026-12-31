@@ -55,7 +55,7 @@ package tests
                
                body
                   maxstack 3
-                  localcount 4
+                  localcount 5
                   initscopedepth 5
                   maxscopedepth 12
                   trait slot QName(PackageInternalNs("tests"),"a")
@@ -134,7 +134,7 @@ package tests
                      coerce_a
                      setlocal2
                      pushbyte 0
-                     jump ofs00c4
+                     jump ofs00c6
                      label
                      pop
             ofs007c:
@@ -155,7 +155,7 @@ package tests
                      pushscope
                      newcatch 0
                      dup
-                     setlocal2
+                     setlocal3
                      dup
                      pushscope
                      swap
@@ -164,11 +164,11 @@ package tests
                      pushstring "E"
                      callpropvoid Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestUsagesTry"),ProtectedNamespace("tests:TestUsagesTry"),StaticProtectedNs("tests:TestUsagesTry"),PrivateNamespace("TestUsagesTry.as$0")]), 1
                      popscope
-                     kill 2
+                     kill 3
             ofs00a3:
                      pushbyte -1
             ofs00a5:
-                     jump ofs00c4
+                     jump ofs00c6
             ofs00a9:
                      getlocal0
                      pushscope
@@ -176,27 +176,27 @@ package tests
                      pushscope
                      newcatch 1
                      dup
-                     setlocal2
+                     setlocal3
                      pushscope
                      popscope
-                     kill 2
+                     kill 3
                      coerce_a
-                     setlocal3
+                     setlocal 4
                      pushbyte 1
-                     jump ofs00c4
+                     jump ofs00c6
                      label
                      pop
-            ofs00bf:
+            ofs00c0:
                      label
-                     getlocal3
-                     kill 3
+                     getlocal 4
+                     kill 4
                      throw
-            ofs00c4:
+            ofs00c6:
                      findpropstrict Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestUsagesTry"),ProtectedNamespace("tests:TestUsagesTry"),StaticProtectedNs("tests:TestUsagesTry"),PrivateNamespace("TestUsagesTry.as$0")])
                      pushstring "finally"
                      callpropvoid Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestUsagesTry"),ProtectedNamespace("tests:TestUsagesTry"),StaticProtectedNs("tests:TestUsagesTry"),PrivateNamespace("TestUsagesTry.as$0")]), 1
-                     lookupswitch ofs00d6, [ofs007c, ofs00bf]
-            ofs00d6:
+                     lookupswitch ofs00d8, [ofs007c, ofs00c0]
+            ofs00d8:
                      findpropstrict Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestUsagesTry"),ProtectedNamespace("tests:TestUsagesTry"),StaticProtectedNs("tests:TestUsagesTry"),PrivateNamespace("TestUsagesTry.as$0")])
                      pushstring "after"
                      callpropvoid Multiname("trace",[PackageNamespace(""),Namespace("http://adobe.com/AS3/2006/builtin"),PackageNamespace("tests"),PackageInternalNs("tests"),PrivateNamespace("tests:TestUsagesTry"),ProtectedNamespace("tests:TestUsagesTry"),StaticProtectedNs("tests:TestUsagesTry"),PrivateNamespace("TestUsagesTry.as$0")]), 1

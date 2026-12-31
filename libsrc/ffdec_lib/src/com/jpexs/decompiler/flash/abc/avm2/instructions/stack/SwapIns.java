@@ -28,9 +28,11 @@ import com.jpexs.decompiler.flash.abc.avm2.model.clauses.ExceptionAVM2Item;
 import com.jpexs.decompiler.graph.GraphSourceItemPos;
 import com.jpexs.decompiler.graph.GraphTargetItem;
 import com.jpexs.decompiler.graph.SimpleValue;
+import com.jpexs.decompiler.graph.StackTemporaryResolver;
 import com.jpexs.decompiler.graph.TranslateStack;
 import com.jpexs.decompiler.graph.model.DuplicateItem;
 import com.jpexs.decompiler.graph.model.DuplicateSourceItem;
+import com.jpexs.decompiler.graph.model.PopItem;
 import com.jpexs.decompiler.graph.model.SetTemporaryItem;
 import com.jpexs.decompiler.graph.model.TemporaryItem;
 import java.util.List;
@@ -63,7 +65,7 @@ public class SwapIns extends InstructionDefinition {
 
         GraphTargetItem o1 = stack.pop();
         GraphTargetItem o2 = stack.pop();
-                      
+
         if (((o1 instanceof ExceptionAVM2Item) && (o2 instanceof ExceptionAVM2Item))
                 ||
                 (
@@ -104,14 +106,19 @@ public class SwapIns extends InstructionDefinition {
             return;
         }
         
-        
         int temp = localData.maxTempIndex.getVal() + 1;
-        localData.maxTempIndex.setVal(temp);
         stack.finishBlock(output);
+        if (o1 instanceof PopItem || StackTemporaryResolver.containsUnresolvedPop(o1)) {
+            // Read the top expression before saving the operand below it.
+            stack.addToOutput(new SetTemporaryItem(AVM2GraphTargetDialect.INSTANCE, ins, localData.lineStartInstruction, o1, temp, "swap", 1));
+            o1 = new TemporaryItem(AVM2GraphTargetDialect.INSTANCE, ins, localData.lineStartInstruction, o1, temp);
+            temp++;
+        }
+        localData.maxTempIndex.setVal(temp);
         stack.addToOutput(new SetTemporaryItem(AVM2GraphTargetDialect.INSTANCE, ins, localData.lineStartInstruction, o2, temp, "swap", 1));
         stack.push(o1);
-        stack.push(new TemporaryItem(AVM2GraphTargetDialect.INSTANCE, ins, localData.lineStartInstruction, o2, temp));       
-        stack.finishBlock(output);        
+        stack.push(new TemporaryItem(AVM2GraphTargetDialect.INSTANCE, ins, localData.lineStartInstruction, o2, temp));
+        stack.finishBlock(output);
     }
 
     @Override

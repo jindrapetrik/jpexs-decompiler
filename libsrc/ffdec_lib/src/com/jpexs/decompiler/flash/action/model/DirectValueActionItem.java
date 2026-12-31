@@ -225,7 +225,9 @@ public class DirectValueActionItem extends ActionItem implements SimpleValue {
     public int hashCode() {
         int hash = 7;
         hash = 71 * hash + Objects.hashCode(value);
-        hash = 71 * hash + Objects.hashCode(constants);
+        // The pool can contain thousands of strings and is shared by every
+        // literal. Equality still compares it in full; its size is enough here.
+        hash = 71 * hash + (constants == null ? 0 : constants.size());
         hash = 71 * hash + pos;
         return hash;
     }

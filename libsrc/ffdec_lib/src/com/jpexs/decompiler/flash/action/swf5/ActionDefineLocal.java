@@ -71,13 +71,15 @@ public class ActionDefineLocal extends Action {
         stack.allowSwap(output);
         GraphTargetItem value = stack.pop();
         GraphTargetItem name = stack.pop();
-        String nameStr;
+        String nameStr = null;
         if (name instanceof DirectValueActionItem) {
             nameStr = name.toStringNoQuotes(LocalData.empty);
-        } else {
+        } else if (name.isCompileTime()) {
             nameStr = EcmaScript.toString(name.getResult());
         }
-        variables.put(nameStr, value);
+        if (nameStr != null) {
+            variables.put(nameStr, value);
+        }
         stack.addToOutput(new DefineLocalActionItem(this, lineStartAction, name, value));
     }
 

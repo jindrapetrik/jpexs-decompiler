@@ -217,24 +217,34 @@ public class GraphPart implements Serializable {
 
     /**
      * Visited set optimized for regular graph parts, whose start is an
-     * instruction index. Unusual synthetic parts and duplicate starts retain
-     * full GraphPart equality through fallback sets.
+     * instruction index. Allocate index pages only when visited: short searches
+     * in large methods must not zero an array for the whole method each time.
+     * Unusual synthetic parts and duplicate starts retain full GraphPart
+     * equality through fallback sets.
      */
     private static final class VisitedGraphParts {
 
         private static final int MAX_INDEXED_STARTS = 1 << 16;
+        private static final int PAGE_SHIFT = 8;
+        private static final int PAGE_SIZE = 1 << PAGE_SHIFT;
 
-        private final int[] endByStart;
+        private final int indexedStarts;
+        private final int[][] endByStart;
         private HashSet<Long> duplicateStarts;
         private HashSet<GraphPart> syntheticParts;
 
         VisitedGraphParts(int codeSize) {
-            endByStart = new int[Math.min(codeSize, MAX_INDEXED_STARTS)];
+            indexedStarts = Math.min(codeSize, MAX_INDEXED_STARTS);
+            endByStart = new int[(indexedStarts + PAGE_SIZE - 1) >>> PAGE_SHIFT][];
         }
 
         boolean contains(GraphPart part) {
             if (isRegular(part)) {
-                int storedEnd = endByStart[part.start];
+                int[] page = endByStart[part.start >>> PAGE_SHIFT];
+                if (page == null) {
+                    return false;
+                }
+                int storedEnd = page[part.start & (PAGE_SIZE - 1)];
                 if (storedEnd == part.end + 1) {
                     return true;
                 }
@@ -245,9 +255,16 @@ public class GraphPart implements Serializable {
 
         void add(GraphPart part) {
             if (isRegular(part)) {
-                if (endByStart[part.start] == 0) {
-                    endByStart[part.start] = part.end + 1;
-                } else if (endByStart[part.start] != part.end + 1) {
+                int pageIndex = part.start >>> PAGE_SHIFT;
+                int[] page = endByStart[pageIndex];
+                if (page == null) {
+                    page = new int[Math.min(PAGE_SIZE, indexedStarts - (pageIndex << PAGE_SHIFT))];
+                    endByStart[pageIndex] = page;
+                }
+                int offset = part.start & (PAGE_SIZE - 1);
+                if (page[offset] == 0) {
+                    page[offset] = part.end + 1;
+                } else if (page[offset] != part.end + 1) {
                     if (duplicateStarts == null) {
                         duplicateStarts = new HashSet<>();
                     }
@@ -262,7 +279,7 @@ public class GraphPart implements Serializable {
         }
 
         private boolean isRegular(GraphPart part) {
-            return part.start >= 0 && part.start < endByStart.length && part.end >= 0 && part.end < Integer.MAX_VALUE;
+            return part.start >= 0 && part.start < indexedStarts && part.end >= 0 && part.end < Integer.MAX_VALUE;
         }
 
         private static long key(GraphPart part) {

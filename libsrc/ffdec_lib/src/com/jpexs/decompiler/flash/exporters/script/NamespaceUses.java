@@ -16,6 +16,7 @@
  */
 package com.jpexs.decompiler.flash.exporters.script;
 
+import com.jpexs.decompiler.flash.helpers.NamespaceAliases;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,8 @@ public final class NamespaceUses {
     public final Map<String, Boolean> undeclared = new LinkedHashMap<>();
 
     public final boolean collectUndeclared;
+
+    public NamespaceAliases aliases;
 
     public NamespaceUses(List<String> names, boolean collectUndeclared) {
         this.names = names;

@@ -37,6 +37,37 @@ import org.testng.annotations.Test;
 public class LoopDetectorPostDominatorTest {
 
     @Test
+    public void testConditionCompletionKeepsSharedTerminatingTailInsideLoop() throws InterruptedException {
+        GraphPart entry = new GraphPart(0, 0);
+        GraphPart header = new GraphPart(1, 1);
+        GraphPart condition = new GraphPart(2, 2);
+        GraphPart body = new GraphPart(3, 3);
+        GraphPart firstCheck = new GraphPart(4, 4);
+        GraphPart secondCheck = new GraphPart(5, 5);
+        GraphPart firstExit = new GraphPart(6, 6);
+        GraphPart secondExit = new GraphPart(7, 7);
+        GraphPart cleanup = new GraphPart(8, 8);
+        GraphPart done = new GraphPart(9, 9);
+        connect(entry, header);
+        connect(header, condition);
+        connect(condition, body, done);
+        connect(body, firstCheck, secondCheck);
+        connect(firstCheck, header, firstExit);
+        connect(secondCheck, header, secondExit);
+        connect(firstExit, cleanup);
+        connect(secondExit, cleanup);
+        connect(cleanup, done);
+        Set<GraphPart> parts = new LinkedHashSet<>(Arrays.asList(entry, header, condition, body,
+                firstCheck, secondCheck, firstExit, secondExit, cleanup, done));
+        List<Loop> loops = new ArrayList<>();
+        new LoopDetector(9).detectLoops(Collections.singletonList(entry), loops, Collections.emptyList(),
+                parts, Collections.emptyList(), Collections.emptyList(), true);
+        Assert.assertEquals(loops.size(), 1);
+        Assert.assertSame(loops.get(0).loopContinue, header);
+        Assert.assertSame(loops.get(0).loopBreak, done);
+    }
+
+    @Test
     public void testShortCircuitInnerConditionJoinsAtOuterPrecontinue() throws InterruptedException {
         GraphPart entry = new GraphPart(0, 0);
         GraphPart outerCondition = new GraphPart(1, 1);
@@ -84,7 +115,16 @@ public class LoopDetectorPostDominatorTest {
         assertInnerLoopExit(false);
     }
 
+    @Test
+    public void testInnerLoopExitsJoinAtLinearCleanupBeforeBranchingPrecontinue() throws InterruptedException {
+        assertInnerLoopExit(false, true);
+    }
+
     private void assertInnerLoopExit(boolean canSkipInnerLoop) throws InterruptedException {
+        assertInnerLoopExit(canSkipInnerLoop, false);
+    }
+
+    private void assertInnerLoopExit(boolean canSkipInnerLoop, boolean cleanupPrefix) throws InterruptedException {
         GraphPart entry = new GraphPart(0, 0);
         GraphPart outerCondition = new GraphPart(1, 1);
         GraphPart innerInit = new GraphPart(2, 2);
@@ -97,6 +137,7 @@ public class LoopDetectorPostDominatorTest {
         GraphPart reportMissing = new GraphPart(9, 9);
         GraphPart outerIncrement = new GraphPart(10, 10);
         GraphPart done = new GraphPart(11, 11);
+        GraphPart sharedExit = cleanupPrefix ? new GraphPart(12, 12) : commonExit;
 
         connect(entry, outerCondition);
         connect(outerCondition, innerInit, done);
@@ -107,8 +148,11 @@ public class LoopDetectorPostDominatorTest {
         connect(innerCondition, innerBody, naturalExit);
         connect(innerBody, innerIncrement, earlyExit);
         connect(innerIncrement, innerCondition);
-        connect(earlyExit, commonExit);
-        connect(naturalExit, commonExit);
+        connect(earlyExit, sharedExit);
+        connect(naturalExit, sharedExit);
+        if (cleanupPrefix) {
+            connect(sharedExit, commonExit);
+        }
         connect(commonExit, outerIncrement, reportMissing);
         connect(reportMissing, outerIncrement);
         connect(outerIncrement, outerCondition);
@@ -116,6 +160,7 @@ public class LoopDetectorPostDominatorTest {
         Set<GraphPart> parts = new LinkedHashSet<>(Arrays.asList(entry, outerCondition, innerInit,
                 innerCondition, innerBody, innerIncrement, earlyExit, naturalExit, commonExit,
                 reportMissing, outerIncrement, done));
+        parts.add(sharedExit);
         List<Loop> loops = new ArrayList<>();
         new LoopDetector().detectLoops(Collections.singletonList(entry), loops, Collections.emptyList(),
                 parts, Collections.emptyList(), Collections.emptyList(), true);
@@ -123,9 +168,9 @@ public class LoopDetectorPostDominatorTest {
         Assert.assertEquals(loops.size(), 2);
         Assert.assertSame(loops.get(1).loopContinue, innerCondition);
         if (!canSkipInnerLoop) {
-            Assert.assertSame(loops.get(0).loopPreContinue, commonExit);
+            Assert.assertSame(loops.get(0).loopPreContinue, sharedExit);
         }
-        Assert.assertSame(loops.get(1).loopBreak, commonExit);
+        Assert.assertSame(loops.get(1).loopBreak, sharedExit);
     }
 
     private void connect(GraphPart from, GraphPart... successors) {
@@ -273,6 +318,60 @@ public class LoopDetectorPostDominatorTest {
                 Collections.emptyList(), Collections.emptyList(), true);
         Assert.assertEquals(loops.size(), 1);
         Assert.assertSame(loops.get(0).loopBreak, shared);
+    }
+
+    @Test
+    public void testSwitchFallthroughStatesRemainInsideLoop() throws InterruptedException {
+        GraphPart entry = new GraphPart(0, 0);
+        GraphPart header = new GraphPart(1, 1);
+        GraphPart dispatch = new GraphPart(2, 2);
+        GraphPart step = new GraphPart(3, 3);
+        GraphPart first = new GraphPart(4, 4);
+        GraphPart second = new GraphPart(5, 5);
+        GraphPart fallback = new GraphPart(6, 6);
+        GraphPart route = new GraphPart(7, 7);
+        GraphPart done = new GraphPart(8, 8);
+        GraphPart failed = new GraphPart(9, 9);
+        connect(entry, header);
+        connect(header, dispatch);
+        connect(dispatch, step, first, second, fallback);
+        connect(step, header, route);
+        connect(route, first);
+        connect(first, second);
+        connect(second, done);
+        connect(fallback, failed);
+        Set<GraphPart> parts = new LinkedHashSet<>(Arrays.asList(entry, header, dispatch, step,
+                first, second, fallback, route, done, failed));
+        List<Loop> loops = new ArrayList<>();
+        new LoopDetector().detectLoops(Collections.singletonList(entry), loops, Collections.emptyList(), parts,
+                Collections.singletonList(Arrays.asList(step, first, second, fallback)),
+                Collections.singletonList(null), true);
+        Assert.assertEquals(loops.size(), 1);
+        Assert.assertSame(loops.get(0).loopContinue, header);
+        Assert.assertNull(loops.get(0).loopBreak, "A switch state must not split its fallthrough continuation");
+    }
+
+    @Test
+    public void testLoopInsideSwitchCanExitToFollowingCase() throws InterruptedException {
+        GraphPart dispatch = new GraphPart(0, 0);
+        GraphPart first = new GraphPart(1, 1);
+        GraphPart condition = new GraphPart(2, 2);
+        GraphPart body = new GraphPart(3, 3);
+        GraphPart second = new GraphPart(4, 4);
+        GraphPart third = new GraphPart(5, 5);
+        GraphPart done = new GraphPart(6, 6);
+        connect(dispatch, first, second, third);
+        connect(first, condition);
+        connect(condition, body, second);
+        connect(body, condition);
+        connect(second, third);
+        connect(third, done);
+        Set<GraphPart> parts = new LinkedHashSet<>(Arrays.asList(dispatch, first, condition, body, second, third, done));
+        List<Loop> loops = new ArrayList<>();
+        new LoopDetector().detectLoops(Collections.singletonList(dispatch), loops, Collections.emptyList(), parts,
+                Collections.singletonList(Arrays.asList(first, second, third)), Collections.singletonList(done), true);
+        Assert.assertEquals(loops.size(), 1);
+        Assert.assertSame(loops.get(0).loopBreak, second);
     }
 
     @Test

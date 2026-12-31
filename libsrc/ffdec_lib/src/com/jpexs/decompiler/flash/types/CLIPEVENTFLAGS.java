@@ -206,6 +206,12 @@ public class CLIPEVENTFLAGS implements Serializable {
         if (clipEventData) {
             ret = "onClipEvent(data)";
         }
+        if (clipEventInitialize) {
+            ret = "onClipEvent(initialize)";
+        }
+        if (clipEventConstruct) {
+            ret = "onClipEvent(construct)";
+        }
         if (clipEventDragOver) {
             onList.add("dragOver");
         }
@@ -223,13 +229,6 @@ public class CLIPEVENTFLAGS implements Serializable {
         }
         if (clipEventPress) {
             onList.add("press");
-        }
-        if (clipEventInitialize) {
-            onList.add("initialize");
-        }
-
-        if (clipEventConstruct) {
-            onList.add("construct");
         }
         if (clipEventKeyPress) {
             if (asFileName) {

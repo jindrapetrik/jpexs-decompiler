@@ -1826,6 +1826,18 @@ public class ActionScript3ClassicAirDecompileTest extends ActionScript3Decompile
     }
 
     @Test
+    public void testNaN() {
+        decompileMethod("classic_air", "testNaN", "var f:Function = function(val:Number = NaN, val2:Number = Infinity, val3:Number = -Infinity):Number\r\n"
+                + "{\r\n"
+                + "var a:Number = NaN;\r\n"
+                + "var b:Number = Infinity;\r\n"
+                + "var c:Number = -Infinity;\r\n"
+                + "return a;\r\n"
+                + "};\r\n",
+                 false);
+    }
+
+    @Test
     public void testNamedAnonFunctions() {
         decompileMethod("classic_air", "testNamedAnonFunctions", "var test:* = (function():*\r\n"
                 + "{\r\n"
