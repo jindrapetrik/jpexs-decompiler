@@ -1,0 +1,43 @@
+name: Upload latest release to Nexus Mods
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download latest FFDec release ZIP
+        id: release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $tags = gh api --paginate "repos/$env:GH_REPO/tags?per_page=100" --jq '.[].name'
+          if ($LASTEXITCODE -ne 0) { throw "Failed to list tags" }
+
+          $tag = $tags |
+            Where-Object { $_ -cmatch '^version[0-9]+\.[0-9]+\.[0-9]+$' } |
+            Sort-Object { [version]$_.Substring(7) } -Descending |
+            Select-Object -First 1
+          if (-not $tag) { throw "No versionX.Y.Z tag found" }
+
+          $version = $tag.Substring(7)
+          gh release download $tag --pattern "ffdec_${version}.zip" --dir releases
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download ZIP for $tag" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Upload to Nexus Mods
+        uses: Nexus-Mods/upload-action@v1.0.0-beta.11
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          file_group_id: 7255064
+          filename: "releases/ffdec_${{ steps.release.outputs.version }}.zip"
+          version: ${{ steps.release.outputs.version }}
+          display_name: "FFDec - Zipped"
+          file_category: main
+          allow_mod_manager_download: false
