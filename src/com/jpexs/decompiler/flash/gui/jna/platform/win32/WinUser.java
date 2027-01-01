@@ -445,6 +445,44 @@ public interface WinUser extends StdCallLibrary, WinDef {
     int WM_DESTROY = 0x0002;
     
     int WM_NCCALCSIZE = 0x0083;
+
+    int WM_WINDOWPOSCHANGING = 0x0046;
+
+    int MONITOR_DEFAULTTONEAREST = 2;
+
+    class MONITORINFO extends Structure {
+
+        public int cbSize;
+        public RECT rcMonitor = new RECT();
+        public RECT rcWork = new RECT();
+        public int dwFlags;
+
+        public MONITORINFO() {
+            cbSize = size();
+        }
+
+        @Override
+        protected List<String> getFieldOrder() {
+            return Arrays.asList("cbSize", "rcMonitor", "rcWork", "dwFlags");
+        }
+    }
+
+    class WINDOWPOS extends Structure {
+
+        public Pointer hwnd;
+        public Pointer hwndInsertAfter;
+        public int x, y, cx, cy, flags;
+
+        public WINDOWPOS(Pointer memory) {
+            super(memory);
+            read();
+        }
+
+        @Override
+        protected List<String> getFieldOrder() {
+            return Arrays.asList("hwnd", "hwndInsertAfter", "x", "y", "cx", "cy", "flags");
+        }
+    }
     int WM_NCHITTEST = 0x0084;
     int WM_NCMOUSEMOVE = 0x00A0;
     int WM_NCLBUTTONDOWN = 0x00A1;

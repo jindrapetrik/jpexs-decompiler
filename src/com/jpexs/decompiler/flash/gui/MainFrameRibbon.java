@@ -29,6 +29,7 @@ import com.jpexs.decompiler.flash.treeitems.OpenableList;
 import com.jpexs.helpers.Helper;
 import com.sun.jna.Native;
 import com.sun.jna.Platform;
+import com.sun.jna.Pointer;
 import com.sun.jna.win32.StdCallLibrary;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -76,6 +77,8 @@ public final class MainFrameRibbon extends AppRibbonFrame {
     private final MainFrameMenu mainMenu;
 
     private volatile AffineTransform aeroSnapTransform = new AffineTransform();
+
+    private boolean nativeSnapInstalled;
 
     public MainFrameRibbon() {
         super();
@@ -230,6 +233,51 @@ public final class MainFrameRibbon extends AppRibbonFrame {
         return true;
     }
 
+    // WM_NCCALCSIZE makes the whole window client area. Windows normally
+    // maximizes WS_THICKFRAME beyond the work area to hide its resize border.
+    private static void fitMaximizedWindow(WinDef.HWND hwnd, WinDef.LPARAM lParam) {
+        if (!User32.INSTANCE.IsZoomed(hwnd)) {
+            return;
+        }
+        WinUser.WINDOWPOS pos = new WinUser.WINDOWPOS(new Pointer(lParam.longValue()));
+        boolean moving = (pos.flags & WinUser.SWP_NOMOVE) == 0;
+        boolean sizing = (pos.flags & WinUser.SWP_NOSIZE) == 0;
+        if (!moving && !sizing && (pos.flags & WinUser.SWP_FRAMECHANGED) == 0) {
+            return;
+        }
+
+        // Use the proposed native rectangle, even when AWT still reports the
+        // previous monitor and scale during a cross-monitor move.
+        WinDef.RECT target = new WinDef.RECT();
+        if ((!moving || !sizing) && !User32.INSTANCE.GetWindowRect(hwnd, target)) {
+            return;
+        }
+        int width = sizing ? pos.cx : target.right - target.left;
+        int height = sizing ? pos.cy : target.bottom - target.top;
+        if (moving) {
+            target.left = pos.x;
+            target.top = pos.y;
+        }
+        target.right = target.left + width;
+        target.bottom = target.top + height;
+        Pointer monitor = User32.INSTANCE.MonitorFromRect(target, WinUser.MONITOR_DEFAULTTONEAREST);
+        WinUser.MONITORINFO info = new WinUser.MONITORINFO();
+        if (monitor == null || !User32.INSTANCE.GetMonitorInfo(monitor, info)) {
+            return;
+        }
+        WinDef.RECT work = info.rcWork;
+        if (target.left == work.left && target.top == work.top
+                && target.right == work.right && target.bottom == work.bottom) {
+            return;
+        }
+        pos.x = work.left;
+        pos.y = work.top;
+        pos.cx = work.right - work.left;
+        pos.cy = work.bottom - work.top;
+        pos.flags &= ~(WinUser.SWP_NOMOVE | WinUser.SWP_NOSIZE);
+        pos.write();
+    }
+
     private void enableAeroSnap() {
         if (!isAeroSnapAvailable()) {
             return;
@@ -272,6 +320,7 @@ public final class MainFrameRibbon extends AppRibbonFrame {
 
                     Window window = MainFrameRibbon.this;
                     updateAeroSnapMetrics();
+                    window.addPropertyChangeListener("graphicsConfiguration", event -> updateAeroSnapMetrics());
 
                     ComponentAdapter ad = new ComponentAdapter() {
                         @Override
@@ -353,6 +402,11 @@ public final class MainFrameRibbon extends AppRibbonFrame {
                             if (uMsg == WinUser.WM_NCCALCSIZE) {
                                 return new WinDef.LRESULT(0);
                             }
+                            if (uMsg == WinUser.WM_WINDOWPOSCHANGING) {
+                                WinDef.LRESULT result = User32.INSTANCE.CallWindowProc(oldWndProc.toPointer(), hWnd, uMsg, wParam, lParam);
+                                fitMaximizedWindow(hWnd, lParam);
+                                return result;
+                            }
                             if (uMsg == WinUser.WM_NCMOUSEMOVE) {
                                 if (wParam.intValue() == WinUser.HTMAXBUTTON) {
                                     User32.INSTANCE.PostMessage(hwnd, WinUser.WM_MOUSEMOVE, new WinDef.WPARAM(0), lParam);
@@ -387,7 +441,7 @@ public final class MainFrameRibbon extends AppRibbonFrame {
                                 int y = (short) ((lParam.longValue() >> 16) & 0xFFFF);
                                 int x = (short) (lParam.longValue() & 0xFFFF);
 
-                                int BORDER_WIDTH = 4;
+                                int BORDER_WIDTH = User32.INSTANCE.IsZoomed(hWnd) ? 0 : 4;
                                 WinDef.RECT winRect = new WinDef.RECT();
                                 User32.INSTANCE.GetWindowRect(hWnd, winRect);
 
@@ -448,7 +502,12 @@ public final class MainFrameRibbon extends AppRibbonFrame {
                         }
                     };
 
-                    User32.INSTANCE.SetWindowLongPtr(hwnd, WinUser.GWL_WNDPROC, newProc);
+                    if (User32.INSTANCE.SetWindowLongPtr(hwnd, WinUser.GWL_WNDPROC, newProc) == null) {
+                        return;
+                    }
+                    nativeSnapInstalled = true;
+                    // The native hook now owns maximization, including monitor changes.
+                    setMaximizedBounds(null);
 
                     int style = User32.INSTANCE.GetWindowLong(hwnd, WinUser.GWL_STYLE);
                     style |= WinUser.WS_THICKFRAME;
@@ -530,6 +589,10 @@ public final class MainFrameRibbon extends AppRibbonFrame {
 
         AffineTransform defaultTransform = gc.getDefaultTransform();
         aeroSnapTransform = defaultTransform == null ? new AffineTransform() : new AffineTransform(defaultTransform);
+
+        if (nativeSnapInstalled) {
+            return;
+        }
 
         Insets screenInsets = Toolkit.getDefaultToolkit().getScreenInsets(gc);
         Rectangle screenBounds = gc.getBounds();

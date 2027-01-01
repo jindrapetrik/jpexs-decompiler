@@ -189,6 +189,12 @@ public interface User32 extends StdCallLibrary, WinUser {
      */
     boolean GetWindowRect(HWND hWnd, RECT rect);
 
+    boolean IsZoomed(HWND hWnd);
+
+    Pointer MonitorFromRect(RECT rect, int flags);
+
+    boolean GetMonitorInfo(Pointer monitor, MONITORINFO info);
+
     /**
      * This function copies the text of the specified window's title bar - if it
      * has one - into a buffer. If the specified window is a control, the text
