@@ -127,7 +127,7 @@
 ^libsrc/substance-fix/
 ^libsrc/ttf/
 ^nsis_locales/(?!English)
-^resources/flashlib/
+^resources/common/flashlib/
 _[a-z]+(?:_[A-Z]+|)\.properties$
 ^open_with\.rc$
 ignore$

@@ -30,13 +30,13 @@ if($load_from == "-filever")
                [
                    "file_name" => "ffdec_${filever_tag}.msi",
                    "ossupport" => ["windows"],
-                   "type_name" => "MSI Installer (Windows)",
+                   "type_name" => "MSI x64 Installer (Windows, Java included)",
                    "type_icon" => "setup"
                ],
                [
                    "file_name" => "ffdec_${filever_tag}.zip",
                    "ossupport" => ["windows", "linux", "macosx"],
-                   "type_name" => "ZIP (Windows, Linux, Mac OS)",
+                   "type_name" => "ZIP (Windows, Linux, Mac OS), Java required",
                    "type_icon" => "zip"
                ],
                [
@@ -48,7 +48,7 @@ if($load_from == "-filever")
                [
                    "file_name" => "ffdec_${filever_tag}.deb",
                    "ossupport" => ["linux"],
-                   "type_name" => "DEB package (Linux)",
+                   "type_name" => "DEB package (Linux), Java required",
                    "type_icon" => "deb"
                ],
                [
@@ -60,13 +60,13 @@ if($load_from == "-filever")
                [
                    "file_name" => "ffdec_${filever_tag}.pkg",
                    "ossupport" => ["macosx"],
-                   "type_name" => "Mac OS X Installer (pkg)",
+                   "type_name" => "Mac OS X Installer (pkg), Java required",
                    "type_icon" => "osx"
                ],
                [
                    "file_name" => "ffdec_${filever_tag}_macosx.zip",
                    "ossupport" => ["macosx"],
-                   "type_name" => "Mac OS X Application (zipped)",
+                   "type_name" => "Mac OS X Application (zipped), Java required",
                    "type_icon" => "zip"
                ],
                /*[

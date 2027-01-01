@@ -11,7 +11,7 @@ set -refu
 CHANGELOG_ENTRY_PATTERN='^-\ *'
 CHANGELOG_TYPE_PATTERN='^###\ *'
 CHANGELOG_FILENAME='CHANGELOG.md'
-METAINFO_FILENAME='resources/com.jpexs.decompiler.flash.metainfo.xml'
+METAINFO_FILENAME='resources/common/com.jpexs.decompiler.flash.metainfo.xml'
 RELEASE_DATE_PATTERN='[[:digit:]]+-[[:digit:]]+-[[:digit:]]+'
 RELEASE_VERSION_PATTERN='[[:digit:]]+\.[[:digit:]]+\.[[:digit:]]+'
 RELEASE_PATTERN_CHANGELOG="^##\ \[$RELEASE_VERSION_PATTERN\]"
@@ -141,4 +141,4 @@ changelog=$(get_changelog_until_version "$latest_release")
 
 [ -z "$changelog" ] && exit
 
-awk -i inplace -v changelog="$changelog" -v insert_at_line="$insert_at_line" 'NR==insert_at_line {print changelog} 1' resources/com.jpexs.decompiler.flash.metainfo.xml
+awk -i inplace -v changelog="$changelog" -v insert_at_line="$insert_at_line" 'NR==insert_at_line {print changelog} 1' resources/common/com.jpexs.decompiler.flash.metainfo.xml

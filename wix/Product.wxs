@@ -21,6 +21,7 @@
              ConfigurableDirectory="INSTALLFOLDER"
     >
       <ComponentGroupRef Id="ProductComponents" />
+      <Files Directory="RuntimeDir" Include="..\build\win-amd64-jre\runtime\**" />
       <ComponentGroupRef Id="LibComponents" />
       <ComponentGroupRef Id="FlashlibComponents" />   
       <ComponentRef Id="ProgramMenuDir" />         
@@ -56,8 +57,9 @@
     
     
     <!-- Set installation directory -->
-    <StandardDirectory Id="ProgramFilesFolder">
+    <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="FFDec">
+        <Directory Id="RuntimeDir" Name="runtime" />
         <Directory Id="LibDir" Name="lib" />
         <Directory Id="FlashlibDir" Name="flashlib" />
       </Directory>
@@ -689,37 +691,25 @@
     <!-- Main product components -->
     <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
       <Component Id="MainExecutable" Guid="3C4D5E6F-7A8B-9C0D-1E2F-A3B4C5D6E7F8">
-        <File Id="ffdec.exe" Source="../dist/ffdec.exe" KeyPath="yes" />
+        <File Id="ffdec.exe" Source="../build/win-amd64-jre/ffdec.exe" KeyPath="yes" />
       </Component>
       <Component Id="MainJar" Guid="4D5E6F7A-8B9C-0D1E-2F3A-B4C5D6E7F8A9">
         <File Id="ffdec.jar" Source="../dist/ffdec.jar" KeyPath="yes" />
       </Component>
       <Component Id="CliExecutable" Guid="5E6F7A8B-9C0D-1E2F-3A4B-C5D6E7F8A9B0">
-        <File Id="ffdec_cli.exe" Source="../dist/ffdec-cli.exe" KeyPath="yes" />
+        <File Id="ffdec_cli.exe" Source="../build/win-amd64-jre/ffdec-cli.exe" KeyPath="yes" />
       </Component>
       <Component Id="CliJar" Guid="6F7A8B9C-0D1E-2F3A-4B5C-D6E7F8A9B0C1">
         <File Id="ffdec_cli.jar" Source="../dist/ffdec-cli.jar" KeyPath="yes" />
       </Component>
       <Component Id="BatchFile" Guid="7A8B9C0D-1E2F-3A4B-5C6D-E7F8A9B0C1D2">
-        <File Id="ffdec.bat" Source="../dist/ffdec.bat" KeyPath="yes" />
-      </Component>
-      <Component Id="ShellScript" Guid="8B9C0D1E-2F3A-4B5C-6D7E-F8A9B0C1D2E3">
-        <File Id="ffdec.sh" Source="../dist/ffdec.sh" KeyPath="yes" />
-      </Component>
-      <Component Id="FfdecScript" Guid="9C0D1E2F-3A4B-5C6D-7E8F-A9B0C1D2E3F4">
-        <File Id="ffdec" Source="../dist/ffdec" KeyPath="yes" />
+        <File Id="ffdec.bat" Source="../build/win-amd64-jre/ffdec.bat" KeyPath="yes" />
       </Component>
       <Component Id="SolEditorBatch" Guid="0D1E2F3A-4B5C-6D7E-8F9A-B0C1D2E3F4A5">
-        <File Id="soleditor.bat" Source="../dist/soleditor.bat" KeyPath="yes" />
-      </Component>
-      <Component Id="SolEditorShell" Guid="1E2F3A4B-5C6D-7E8F-9A0B-C1D2E3F4A5B6">
-        <File Id="soleditor.sh" Source="../dist/soleditor.sh" KeyPath="yes" />
+        <File Id="soleditor.bat" Source="../build/win-amd64-jre/soleditor.bat" KeyPath="yes" />
       </Component>
       <Component Id="TranslatorBatch" Guid="2F3A4B5C-6D7E-8F9A-0B1C-D2E3F4A5B6C7">
-        <File Id="translator.bat" Source="../dist/translator.bat" KeyPath="yes" />
-      </Component>
-      <Component Id="TranslatorShell" Guid="3A4B5C6D-7E8F-9A0B-1C2D-E3F4A5B6C7D8">
-        <File Id="translator.sh" Source="../dist/translator.sh" KeyPath="yes" />
+        <File Id="translator.bat" Source="../build/win-amd64-jre/translator.bat" KeyPath="yes" />
       </Component>
       <Component Id="IconFile" Guid="4B5C6D7E-8F9A-0B1C-2D3E-F4A5B6C7D8E9">
         <File Id="icon.ico" Source="../dist/icon.ico" KeyPath="yes" />

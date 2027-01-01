@@ -1,5 +1,6 @@
 <Project Sdk="WixToolset.Sdk/5.0.0">
   <PropertyGroup>
+    <InstallerPlatform>x64</InstallerPlatform>
     <OutputType>Package</OutputType>
     <OutputName>FFDec</OutputName>
     <Cultures>en-US;ca-ES;cs-CZ;de-DE;es-ES;fr-FR;hu-HU;it-IT;ja-JP;nl-NL;pl-PL;pt-BR;pt-PT;ru-RU;sk-SK;sl-SI;sv-SE;tr-TR;uk-UA;zh-CN</Cultures>

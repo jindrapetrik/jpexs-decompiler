@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  */
 public class MetainfoUpdater {
 
-    public static final String METAINFO_FILENAME = "resources/com.jpexs.decompiler.flash.metainfo.xml";
+    public static final String METAINFO_FILENAME = "resources/common/com.jpexs.decompiler.flash.metainfo.xml";
     private static final String CHANGELOG_FILENAME = "CHANGELOG.md";
 
     private static String readFile(String file) {

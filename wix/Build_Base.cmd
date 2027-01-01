@@ -29,6 +29,6 @@ call CreateEmbedLangTransform.cmd %MsiName% %BuildType% tr-TR 1055
 call CreateEmbedLangTransform.cmd %MsiName% %BuildType% uk-UA 1058
 call CreateEmbedLangTransform.cmd %MsiName% %BuildType% zh-CN 2052
 :end
-"%MsiToolsPath%\msiinfo.exe" bin\%BuildType%\%MsiName%.msi /p Intel;1033,1027,1029,1031,1034,1036,1038,1040,1041,1043,1045,1046,2070,1049,1051,1060,1053,1055,1058,2052 /t "JPEXS Free Flash Decompiler"
+"%MsiToolsPath%\msiinfo.exe" bin\%BuildType%\%MsiName%.msi /p x64;1033,1027,1029,1031,1034,1036,1038,1040,1041,1043,1045,1046,2070,1049,1051,1060,1053,1055,1058,2052 /t "JPEXS Free Flash Decompiler"
 
 

@@ -500,8 +500,8 @@
         
     <target name="res">
         <copy todir="${dist.dir}">
-            <fileset dir="${resources.dir}" includes="**/*.*"/>
-            <fileset dir="${resources.dir}" includes="ffdec"/>
+            <fileset dir="${resources.dir}/common"/>
+            <fileset dir="${resources.dir}/x86-nojre"/>
         </copy>
         <copy todir="${dist.dir}" file="${changelog.file}"/>
         <fixcrlf srcdir="${dist.dir}" includes="**/*.md" eol="crlf" preservelastmodified="true" />        
@@ -509,6 +509,38 @@
         <fixcrlf srcdir="${dist.dir}" includes="**/*.sh" eol="lf" preservelastmodified="true" />
         <fixcrlf srcdir="${dist.dir}" includes="**/*.bat" eol="crlf" preservelastmodified="true" />
     </target>    
+    <!-- WiX takes common files and JARs from dist, Windows launchers and JBR from here. -->
+    <target name="windows-x64" description="Prepare the Windows x64 MSI payload using -Dwindows.jbr.dir=path/to/JBRSDK">
+        <fail unless="windows.jbr.dir" message="Set windows.jbr.dir to the extracted Windows x64 JetBrains Runtime SDK."/>
+        <property name="windows.resources" location="${resources.dir}/win-amd64-jre"/>
+        <property name="windows.launchers" location="${windows.resources}"/>
+        <property name="windows.stage" location="build/win-amd64-jre"/>
+        <fail message="Both Windows x64 launchers are required in ${windows.launchers}">
+            <condition>
+                <not><and>
+                    <available file="${windows.launchers}/ffdec.exe"/>
+                    <available file="${windows.launchers}/ffdec-cli.exe"/>
+                </and></not>
+            </condition>
+        </fail>
+        <delete dir="${windows.stage}/runtime"/>
+        <copy todir="${windows.stage}" overwrite="true">
+            <fileset dir="${windows.resources}" excludes="*.exe"/>
+            <fileset dir="${windows.launchers}" includes="ffdec.exe,ffdec-cli.exe"/>
+        </copy>
+        <fixcrlf srcdir="${windows.stage}" includes="*.bat" eol="crlf" preservelastmodified="true"/>
+        <exec executable="${windows.jbr.dir}/bin/jlink.exe" failonerror="true">
+            <arg value="--add-modules"/>
+            <arg value="java.base,java.compiler,java.desktop,java.logging,java.scripting,jdk.unsupported,jdk.compiler,jdk.zipfs,jdk.crypto.ec,jdk.charsets,jdk.localedata"/>
+            <arg line="--strip-debug --no-header-files --no-man-pages --compress=zip-6"/>
+            <arg value="--output"/>
+            <arg file="${windows.stage}/runtime"/>
+        </exec>
+        <exec executable="${windows.stage}/runtime/bin/java.exe" failonerror="true">
+            <arg value="-version"/>
+        </exec>
+    </target>
+
     <target name="dist" unless="no_dist">
         <!-- depends="build,exe" -->
     </target>
@@ -800,6 +832,7 @@
         <delete dir="${test.result.dir}"/>
         <delete dir="${locales.target.dir}"/>
         <delete dir="${javadoc.dir}"/>
+        <delete dir="build/win-amd64-jre"/>
         <delete dir="${dist.dir}"/>  
         <delete dir="${app.installer.dir}"/>  
         <delete dir="${app.bundle.dir}"/>  
