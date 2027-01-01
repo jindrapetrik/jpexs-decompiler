@@ -117,7 +117,15 @@ public class ConstructPropAVM2Item extends AVM2Item {
             }
         }
         if (!isGetDefinition) {
+            // Without parentheses, new f().b() parses as (new f()).b().
+            boolean parentheses = ConstructAVM2Item.isCallReceiver(object);
+            if (parentheses) {
+                writer.append("(");
+            }
             formatProperty(writer, object, propertyName, localData, isStatic, false);        
+            if (parentheses) {
+                writer.append(")");
+            }
         }
         writer.spaceBeforeCallParenthesis(args.size());
         writer.append("(");

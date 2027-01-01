@@ -64,6 +64,26 @@ public class ConstructAVM2Item extends AVM2Item {
         visitor.visitAll(args);
     }
 
+    /**
+     * Checks whether the object of a new expression is a call or a new
+     * expression, or a member of one.
+     *
+     * @param object Object
+     * @return True if the object needs parentheses after new
+     */
+    static boolean isCallReceiver(GraphTargetItem object) {
+        while (object instanceof GetPropertyAVM2Item) {
+            object = ((GetPropertyAVM2Item) object).object;
+        }
+        return (object instanceof CallAVM2Item)
+                || (object instanceof CallPropertyAVM2Item)
+                || (object instanceof CallMethodAVM2Item)
+                || (object instanceof CallStaticAVM2Item)
+                || (object instanceof CallSuperAVM2Item)
+                || (object instanceof ConstructAVM2Item)
+                || (object instanceof ConstructPropAVM2Item);
+    }
+
     @Override
     public GraphTextWriter appendTo(GraphTextWriter writer, LocalData localData) throws InterruptedException {
         if (object instanceof NewFunctionAVM2Item) {
@@ -72,11 +92,7 @@ public class ConstructAVM2Item extends AVM2Item {
         }
         writer.append("new ");
 
-        boolean objectIsCall = (object instanceof CallAVM2Item)
-                || (object instanceof CallPropertyAVM2Item)
-                || (object instanceof CallMethodAVM2Item)
-                || (object instanceof CallStaticAVM2Item)
-                || (object instanceof CallSuperAVM2Item);
+        boolean objectIsCall = isCallReceiver(object);
 
         boolean isGetDefinition = false;
         if (object instanceof GetPropertyAVM2Item) {
