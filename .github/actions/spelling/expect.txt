@@ -812,6 +812,7 @@ DEFAULTFOLDER
 DEFAULTSIZE
 defaultstate
 defaultsyntaxkit
+DEFAULTTONEAREST
 defaultvalue
 deff
 definebuttons
@@ -2367,6 +2368,7 @@ modulu
 MOF
 mohlo
 MONIKERALREADYREGISTERED
+MONITORINFO
 montemedia
 morphduration
 Morphed
@@ -4168,6 +4170,8 @@ WINBASEAPI
 Windef
 WINDIR
 WINDOWINFO
+WINDOWPOS
+WINDOWPOSCHANGING
 WINDOWSUPDATE
 Winerror
 Winnet
