@@ -1861,7 +1861,7 @@ public final class Configuration {
                 ffdecDirectory = ffdecLibJarFile.getParentFile().getParentFile();
             } else if (ffdecLibJarFile.getAbsolutePath().replace("\\", "/").endsWith("libsrc/ffdec_lib/build/classes")) {
                 ffdecDirectory = ffdecLibJarFile.getParentFile().getParentFile().getParentFile().getParentFile();
-                ffdecDirectory = new File(Path.combine(ffdecDirectory.getAbsolutePath(), "resources"));
+                ffdecDirectory = new File(Path.combine(ffdecDirectory.getAbsolutePath(), "resources", "common"));
             } else {
                 return null;
             }
