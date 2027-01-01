@@ -2613,6 +2613,7 @@ nofinret
 nohup
 NOINTERFACE
 NOINTERNALPAINT
+nojre
 nojump
 NOMOVE
 noname
