@@ -2155,4 +2155,29 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result), result);
     }
 
+    @DataProvider(name = "loopsWithReturn")
+    public Object[][] loopsWithReturn() {
+        return new Object[][]{
+            //condition of the parent loop after the nested loop
+            {"while(!a()) { if(b) { do { if(c()) { return 1; } d(); } while(e()); } g(); if(h()) { break; } } i();"},
+            //more code of the parent loop after its condition
+            {"while(!a()) { if(b) { do { if(c()) { return 1; } d(); } while(e()); } g(); if(h()) { break; } i(); } j();"},
+            //code after the nested loop in the same branch
+            {"while(!a()) { if(b) { do { if(c()) { return 1; } d(); } while(e()); g(); } h(); if(i()) { break; } } j();"},
+            //other branch
+            {"while(!a()) { if(b) { do { if(c()) { return 1; } d(); } while(e()); } else { g(); } h(); if(i()) { break; } } j();"},
+            //switch instead of a parent loop
+            {"switch(b) { case 0: do { if(c()) { return 1; } d(); } while(e()); g(); case 1: h(); } i();"},
+            {"switch(b) { case 0: if(a()) { do { if(c()) { return 1; } d(); } while(e()); } break; case 1: h(); } i();"}
+        };
+    }
+
+    @Test(dataProvider = "loopsWithReturn")
+    public void testLoopWithReturnKeepsItsCondition(String body) throws Exception {
+        String source = "function f(b) { " + body + " }";
+        String result = compileAndDecompile(source);
+        Assert.assertEquals(result.replaceAll("\\s+", " "), source);
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
 }
