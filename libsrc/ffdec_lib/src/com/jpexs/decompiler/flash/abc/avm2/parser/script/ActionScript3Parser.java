@@ -1007,40 +1007,43 @@ public class ActionScript3Parser {
                         throw new AVM2ParseException("Interface cannot have variable/const fields", lexer.yyline());
                     }
 
-                    s = lex();
-                    expected(s, lexer.yyline(), SymbolGroup.IDENTIFIER);
-                    String vcname = s.value.toString();
-                    int fieldLine = lexer.yyline();
-                    s = lex();
-
-                    if (s.type == SymbolType.NAMESPACESUFFIX) {
-                        namespace = new NamespaceItem((Integer) s.value);
+                    do {
                         s = lex();
-                    }
-
-                    checkDuplicateClassField(isStatic ? staticFields : instanceFields, namespace, vcname, fieldLine);
-
-                    GraphTargetItem type;
-                    if (s.type == SymbolType.COLON) {
-                        type = type(allOpenedNamespaces, thisType, pkg, new Reference<>(false), importedClasses, openedNamespaces, new ArrayList<>(), abc);
+                        expected(s, lexer.yyline(), SymbolGroup.IDENTIFIER);
+                        String vcname = s.value.toString();
+                        int fieldLine = lexer.yyline();
+                        NamespaceItem fieldNamespace = namespace;
                         s = lex();
-                    } else {
-                        type = TypeItem.UNBOUNDED;
-                    }
 
-                    GraphTargetItem value = null;
+                        if (s.type == SymbolType.NAMESPACESUFFIX) {
+                            fieldNamespace = new NamespaceItem((Integer) s.value);
+                            s = lex();
+                        }
 
-                    if (s.type == SymbolType.ASSIGN) {
-                        value = expression(allOpenedNamespaces, thisType, pkg, new Reference<>(false), importedClasses, openedNamespaces, new HashMap<>(), false, false, true, isStatic || isConst ? cinitVariables : iinitVariables, false, abc);
-                        s = lex();
-                    }
-                    GraphTargetItem tar;
-                    if (isConst) {
-                        tar = new ConstAVM2Item(metadata, namespace, customNs, isStatic, vcname, type, value, lexer.yyline(), false, false);
-                    } else {
-                        tar = new SlotAVM2Item(metadata, namespace, customNs, isStatic, vcname, type, value, lexer.yyline());
-                    }
-                    traits.add(tar);
+                        checkDuplicateClassField(isStatic ? staticFields : instanceFields, fieldNamespace, vcname, fieldLine);
+
+                        GraphTargetItem type;
+                        if (s.type == SymbolType.COLON) {
+                            type = type(allOpenedNamespaces, thisType, pkg, new Reference<>(false), importedClasses, openedNamespaces, new ArrayList<>(), abc);
+                            s = lex();
+                        } else {
+                            type = TypeItem.UNBOUNDED;
+                        }
+
+                        GraphTargetItem value = null;
+
+                        if (s.type == SymbolType.ASSIGN) {
+                            value = expression(allOpenedNamespaces, thisType, pkg, new Reference<>(false), importedClasses, openedNamespaces, new HashMap<>(), false, false, true, isStatic || isConst ? cinitVariables : iinitVariables, false, abc);
+                            s = lex();
+                        }
+                        GraphTargetItem tar;
+                        if (isConst) {
+                            tar = new ConstAVM2Item(metadata, fieldNamespace, customNs, isStatic, vcname, type, value, lexer.yyline(), false, false);
+                        } else {
+                            tar = new SlotAVM2Item(metadata, fieldNamespace, customNs, isStatic, vcname, type, value, lexer.yyline());
+                        }
+                        traits.add(tar);
+                    } while (s.type == SymbolType.COMMA);
                     if (s.type != SymbolType.SEMICOLON) {
                         lexer.pushback(s);
                     }
@@ -1354,31 +1357,33 @@ public class ActionScript3Parser {
                         throw new AVM2ParseException("Final flag not allowed for " + (isConst ? "consts" : "vars"), lexer.yyline());
                     }
 
-                    s = lex();
-                    expected(s, lexer.yyline(), SymbolGroup.IDENTIFIER);
-                    String vcname = s.value.toString();
-                    s = lex();
-                    GraphTargetItem type;
-                    if (s.type == SymbolType.COLON) {
-                        type = type(allOpenedNamespaces, null, ns, new Reference<>(false), importedClasses, openedNamespaces, new ArrayList<>(), abc);
+                    do {
                         s = lex();
-                    } else {
-                        type = TypeItem.UNBOUNDED;
-                    }
-
-                    GraphTargetItem value = null;
-
-                    if (s.type == SymbolType.ASSIGN) {
-                        value = expression(allOpenedNamespaces, null, ns, new Reference<>(false), importedClasses, openedNamespaces, new HashMap<>(), false, false, true, sinitVariables, false, abc);
+                        expected(s, lexer.yyline(), SymbolGroup.IDENTIFIER);
+                        String vcname = s.value.toString();
                         s = lex();
-                    }
-                    GraphTargetItem tar;
-                    if (isConst) {
-                        tar = new ConstAVM2Item(metadata, ns, null, true, vcname, type, value, lexer.yyline(), false, false);
-                    } else {
-                        tar = new SlotAVM2Item(metadata, ns, null, true, vcname, type, value, lexer.yyline());
-                    }
-                    traits.add(tar);
+                        GraphTargetItem type;
+                        if (s.type == SymbolType.COLON) {
+                            type = type(allOpenedNamespaces, null, ns, new Reference<>(false), importedClasses, openedNamespaces, new ArrayList<>(), abc);
+                            s = lex();
+                        } else {
+                            type = TypeItem.UNBOUNDED;
+                        }
+
+                        GraphTargetItem value = null;
+
+                        if (s.type == SymbolType.ASSIGN) {
+                            value = expression(allOpenedNamespaces, null, ns, new Reference<>(false), importedClasses, openedNamespaces, new HashMap<>(), false, false, true, sinitVariables, false, abc);
+                            s = lex();
+                        }
+                        GraphTargetItem tar;
+                        if (isConst) {
+                            tar = new ConstAVM2Item(metadata, ns, null, true, vcname, type, value, lexer.yyline(), false, false);
+                        } else {
+                            tar = new SlotAVM2Item(metadata, ns, null, true, vcname, type, value, lexer.yyline());
+                        }
+                        traits.add(tar);
+                    } while (s.type == SymbolType.COMMA);
                     if (s.type != SymbolType.SEMICOLON) {
                         lexer.pushback(s);
                     }
@@ -1782,27 +1787,31 @@ public class ActionScript3Parser {
                 case VAR:
                 case CONST:
                     boolean isConst = s.type == SymbolType.CONST;
-                    s = lex();
-                    expected(s, lexer.yyline(), SymbolGroup.IDENTIFIER);
-                    String varIdentifier = s.value.toString();
-                    s = lex();
-                    GraphTargetItem type;
-                    if (s.type == SymbolType.COLON) {
-                        type = type(allOpenedNamespaces, thisType, pkg, needsActivation, importedClasses, openedNamespaces, variables, abc);
+                    List<GraphTargetItem> varItems = new ArrayList<>();
+                    do {
                         s = lex();
-                    } else {
-                        type = TypeItem.UNBOUNDED;
-                    }
+                        expected(s, lexer.yyline(), SymbolGroup.IDENTIFIER);
+                        String varIdentifier = s.value.toString();
+                        s = lex();
+                        GraphTargetItem type;
+                        if (s.type == SymbolType.COLON) {
+                            type = type(allOpenedNamespaces, thisType, pkg, needsActivation, importedClasses, openedNamespaces, variables, abc);
+                            s = lex();
+                        } else {
+                            type = TypeItem.UNBOUNDED;
+                        }
 
-                    if (s.type == SymbolType.ASSIGN) {
-                        GraphTargetItem varval = (expression(allOpenedNamespaces, thisType, pkg, needsActivation, importedClasses, openedNamespaces, registerVars, inFunction, inMethod, true, variables, false, abc));
-                        ret = new NameAVM2Item(type, lexer.yyline(), false, varIdentifier, "", varval, true, openedNamespaces, abcIndex, isConst);
-                        variables.add((NameAVM2Item) ret);
-                    } else {
-                        ret = new NameAVM2Item(type, lexer.yyline(), false, varIdentifier, "", null, true, openedNamespaces, abcIndex, isConst);
-                        variables.add((NameAVM2Item) ret);
-                        lexer.pushback(s);
-                    }
+                        GraphTargetItem varval = null;
+                        if (s.type == SymbolType.ASSIGN) {
+                            varval = (expression(allOpenedNamespaces, thisType, pkg, needsActivation, importedClasses, openedNamespaces, registerVars, inFunction, inMethod, true, variables, false, abc));
+                            s = lex();
+                        }
+                        NameAVM2Item varItem = new NameAVM2Item(type, lexer.yyline(), false, varIdentifier, "", varval, true, openedNamespaces, abcIndex, isConst);
+                        variables.add(varItem);
+                        varItems.add(varItem);
+                    } while (s.type == SymbolType.COMMA);
+                    lexer.pushback(s);
+                    ret = varItems.size() == 1 ? varItems.get(0) : new BlockItem(DIALECT, null, null, varItems);
                     break;
                 case CURLY_OPEN:
                     ret = new BlockItem(DIALECT, null, null, commands(allOpenedNamespaces, thisType, pkg, needsActivation, importedClasses, openedNamespaces, loops, loopLabels, registerVars, inFunction, inMethod, forinlevel, variables, abc));

@@ -873,34 +873,36 @@ public class ActionScript3SimpleParser implements SimpleParser {
                         errors.add(new SimpleParseException("Interface cannot have variable/const fields", lexer.yyline(), s.position));
                     }
 
-                    s = lex();
-                    if (!expected(errors, s, lexer.yyline(), SymbolGroup.IDENTIFIER)) {
-                        break;
-                    }
-                    ParsedSymbol nameSymbol = s;
-                    s = lex();
-
-                    if (s.type == SymbolType.NAMESPACESUFFIX) {
-                        //ignore
+                    do {
                         s = lex();
-                    }
-
-                    Reference<Variable> subTypeRef = new Reference<>(null);
-                    Path traitType = new Path("*");
-                    if (s.type == SymbolType.COLON) {
-                        traitType = type(subTypeRef, errors, thisType, new Reference<>(false), importedClasses, openedNamespaces, classVariables, abc);
+                        if (!expected(errors, s, lexer.yyline(), SymbolGroup.IDENTIFIER)) {
+                            continue looptraits;
+                        }
+                        ParsedSymbol nameSymbol = s;
                         s = lex();
-                    }
 
-                    traitVariables.add(new ClassTrait(fullClassName, new Path(nameSymbol.value.toString()), customNs, nameSymbol.position, isStatic, traitType, "Function".equals(traitType) ? new Path("*") : null, subTypeRef.getVal(), null));
+                        if (s.type == SymbolType.NAMESPACESUFFIX) {
+                            //ignore
+                            s = lex();
+                        }
 
-                    if (s.type == SymbolType.ASSIGN) {
-                        List<VariableOrScope> constVarVariables = new ArrayList<>();
-                        expression(errors, thisType, new Reference<>(false), importedClasses, openedNamespaces, new HashMap<>(), false, false, isStatic, true, constVarVariables, false, abc);
-                        int scopePos = s.position;
-                        s = lex();
-                        classVariables.add(new TraitVarConstValueScope(scopePos, s.position, constVarVariables, isStatic));
-                    }
+                        Reference<Variable> subTypeRef = new Reference<>(null);
+                        Path traitType = new Path("*");
+                        if (s.type == SymbolType.COLON) {
+                            traitType = type(subTypeRef, errors, thisType, new Reference<>(false), importedClasses, openedNamespaces, classVariables, abc);
+                            s = lex();
+                        }
+
+                        traitVariables.add(new ClassTrait(fullClassName, new Path(nameSymbol.value.toString()), customNs, nameSymbol.position, isStatic, traitType, "Function".equals(traitType) ? new Path("*") : null, subTypeRef.getVal(), null));
+
+                        if (s.type == SymbolType.ASSIGN) {
+                            List<VariableOrScope> constVarVariables = new ArrayList<>();
+                            expression(errors, thisType, new Reference<>(false), importedClasses, openedNamespaces, new HashMap<>(), false, false, isStatic, true, constVarVariables, false, abc);
+                            int scopePos = s.position;
+                            s = lex();
+                            classVariables.add(new TraitVarConstValueScope(scopePos, s.position, constVarVariables, isStatic));
+                        }
+                    } while (s.type == SymbolType.COMMA);
                     if (s.type != SymbolType.SEMICOLON) {
                         lexer.pushback(s);
                     }
@@ -1147,24 +1149,26 @@ public class ActionScript3SimpleParser implements SimpleParser {
                         errors.add(new SimpleParseException("Final flag not allowed for " + (isConst ? "consts" : "vars"), lexer.yyline(), s.position));
                     }
 
-                    s = lex();
-                    if (!expected(errors, s, lexer.yyline(), SymbolGroup.IDENTIFIER)) {
-                        break;
-                    }
-                    ParsedSymbol traitSymb = s;
-                    s = lex();
-                    Path traitType = new Path("*");
-                    Reference<Variable> subTypeRef = new Reference<>(null);
-                    if (s.type == SymbolType.COLON) {
-                        traitType = type(subTypeRef, errors, null, new Reference<>(false), importedClasses, openedNamespaces, sinitVariables, abc);
+                    do {
                         s = lex();
-                    }
-                    sinitTraitVariables.add(new Variable(true, new Path(traitSymb.value.toString()), traitSymb.position, null, traitType, traitType.equals("Function") ? new Path("*") : null, subTypeRef.getVal(), null));
+                        if (!expected(errors, s, lexer.yyline(), SymbolGroup.IDENTIFIER)) {
+                            continue looptrait;
+                        }
+                        ParsedSymbol traitSymb = s;
+                        s = lex();
+                        Path traitType = new Path("*");
+                        Reference<Variable> subTypeRef = new Reference<>(null);
+                        if (s.type == SymbolType.COLON) {
+                            traitType = type(subTypeRef, errors, null, new Reference<>(false), importedClasses, openedNamespaces, sinitVariables, abc);
+                            s = lex();
+                        }
+                        sinitTraitVariables.add(new Variable(true, new Path(traitSymb.value.toString()), traitSymb.position, null, traitType, traitType.equals("Function") ? new Path("*") : null, subTypeRef.getVal(), null));
 
-                    if (s.type == SymbolType.ASSIGN) {
-                        expression(errors, null, new Reference<>(false), importedClasses, openedNamespaces, new HashMap<>(), false, false, true, true, sinitVariables, false, abc);
-                        s = lex();
-                    }
+                        if (s.type == SymbolType.ASSIGN) {
+                            expression(errors, null, new Reference<>(false), importedClasses, openedNamespaces, new HashMap<>(), false, false, true, true, sinitVariables, false, abc);
+                            s = lex();
+                        }
+                    } while (s.type == SymbolType.COMMA);
                     if (s.type != SymbolType.SEMICOLON) {
                         lexer.pushback(s);
                     }
@@ -1384,28 +1388,30 @@ public class ActionScript3SimpleParser implements SimpleParser {
                     break;
                 case VAR:
                 case CONST:
-                    s = lex();
-                    if (!expected(errors, s, lexer.yyline(), SymbolGroup.IDENTIFIER)) {
-                        break;
-                    }
-                    Path varIdentifier = new Path(s.value.toString());
-                    int varPos = s.position;
-                    s = lex();
-                    Path varType = new Path("*");
-                    Reference<Variable> varSubTypeRef = new Reference<>(null);
-                    if (s.type == SymbolType.COLON) {
-                        varType = type(varSubTypeRef, errors, thisType, needsActivation, importedClasses, openedNamespaces, variables, abc);
+                    do {
                         s = lex();
-                    }
+                        if (!expected(errors, s, lexer.yyline(), SymbolGroup.IDENTIFIER)) {
+                            break;
+                        }
+                        Path varIdentifier = new Path(s.value.toString());
+                        int varPos = s.position;
+                        s = lex();
+                        Path varType = new Path("*");
+                        Reference<Variable> varSubTypeRef = new Reference<>(null);
+                        if (s.type == SymbolType.COLON) {
+                            varType = type(varSubTypeRef, errors, thisType, needsActivation, importedClasses, openedNamespaces, variables, abc);
+                            s = lex();
+                        }
 
-                    if (s.type == SymbolType.ASSIGN) {
-                        expression(errors, thisType, needsActivation, importedClasses, openedNamespaces, registerVars, inFunction, inMethod, isStatic, true, variables, false, abc);
+                        if (s.type == SymbolType.ASSIGN) {
+                            expression(errors, thisType, needsActivation, importedClasses, openedNamespaces, registerVars, inFunction, inMethod, isStatic, true, variables, false, abc);
+                            s = lex();
+                        }
                         variables.add(new Variable(true, varIdentifier, varPos, null, varType, null, varSubTypeRef.getVal(), null));
                         ret = true;
-                    } else {
-                        variables.add(new Variable(true, varIdentifier, varPos, null, varType, null, varSubTypeRef.getVal(), null));
+                    } while (s.type == SymbolType.COMMA);
+                    if (ret) {
                         lexer.pushback(s);
-                        ret = true;
                     }
                     break;
                 case CURLY_OPEN:
