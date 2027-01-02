@@ -74,6 +74,21 @@ public class AS3ScriptImporter {
             scriptsFolder += File.separator;
         }
 
+        int filesToImport = 0;
+        for (ScriptPack pack : packs) {
+            if (!pack.isSimple) {
+                continue;
+            }
+            File file = pack.getExportFile(scriptsFolder, new ScriptExportSettings(ScriptExportMode.AS, false, false, false, false));
+            if (file.exists()) {
+                filesToImport++;
+            }
+        }    
+        
+        if (listener != null) {
+            listener.totalScriptCountDetermined(filesToImport);
+        }
+        
         int importCount = 0;
         for (ScriptPack pack : packs) {
             if (CancellableWorker.isInterrupted()) {
@@ -88,6 +103,9 @@ public class AS3ScriptImporter {
                     Openable openable = pack.getOpenable();
                     SWF swf = (openable instanceof SWF) ? (SWF) openable : ((ABC) openable).getSwf();
                     swf.informListeners("importing_as", file.getAbsolutePath());
+                    if (listener != null) {
+                        listener.scriptImportStart(pack.getPath());
+                    }
                     String fileName = file.getAbsolutePath();
                     String txt = Helper.readTextFile(fileName);
 

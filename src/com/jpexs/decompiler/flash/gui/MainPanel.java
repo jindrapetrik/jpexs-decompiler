@@ -320,7 +320,6 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
     private Openable historyOpenable;
     private boolean replayingEasyEdit;
 
-
     private final JPanel welcomePanel;
 
     public final EasyPanel easyPanel;
@@ -464,7 +463,7 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
     private static final DataFlavor TREE_FILE_FLAVOR = new DataFlavor(TreeFileFlavor.class, "TreeFile");
 
     private boolean editingStatusSet = false;
-    
+
     private ExecutorService loadTagInfoExecutor = Executors.newSingleThreadExecutor();
 
     public synchronized void setLoadingScrollPosEnabled(boolean loadingScrollPosEnabled) {
@@ -690,7 +689,7 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
                         contextPopupMenu.setAsLinkageActionPerformed(null);
                     }
                 }
-            }            
+            }
         }
         if ((e.getKeyCode() == 'C' || e.getKeyCode() == 'X') && (e.isControlDown())) {
             List<TreeItem> tagItems = new ArrayList<>();
@@ -4250,11 +4249,11 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
         if (exportDialog.showExportDialog(swf) != AppDialog.OK_OPTION) {
             return;
         }
-        
+
         FLAVersion version = exportDialog.getFlaVersion();
         boolean compressed = exportDialog.isCompressed();
         int tweenDetectionQuality = exportDialog.getTweenDetectionQuality();
-        
+
         FileChooser fc = View.getFileChooserWithIcon("exportfla");
         String selDir = Configuration.lastOpenDir.get();
         fc.setCurrentDirectory(new File(selDir));
@@ -4287,7 +4286,7 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
         FileFilter f = new FileFilter() {
             @Override
             public boolean accept(File f) {
-                return f.isDirectory() 
+                return f.isDirectory()
                         || (!compressed && f.getName().toLowerCase(Locale.ENGLISH).endsWith(".xfl"))
                         || (compressed && version == FLAVersion.F1 && f.getName().toLowerCase(Locale.ENGLISH).endsWith(".spa"))
                         || (compressed && version != FLAVersion.F1 && f.getName().toLowerCase(Locale.ENGLISH).endsWith(".fla"));
@@ -4301,14 +4300,14 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
                 return translate("filter.fla").replace("%version%", version.applicationName());
             }
         };
-        fc.setFileFilter(f);                                        
+        fc.setFileFilter(f);
         fc.setAcceptAllFileFilterUsed(false);
         if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
             Configuration.lastFlaExportVersion.set(version.toString());
             Configuration.lastFlaExportCompressed.set(compressed);
             Configuration.lastOpenDir.set(Helper.fixDialogFile(fc.getSelectedFile()).getParentFile().getAbsolutePath());
             File sf = Helper.fixDialogFile(fc.getSelectedFile());
-            
+
             String path = sf.getAbsolutePath();
             if (path.endsWith(".fla") || path.endsWith(".spa") || path.endsWith(".xfl")) {
                 path = path.substring(0, path.length() - 4);
@@ -4822,6 +4821,14 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
                             public void scriptImportError() {
 
                             }
+
+                            @Override
+                            public void totalScriptCountDetermined(int scriptCount) {
+                            }
+
+                            @Override
+                            public void scriptImportStart(String scriptName) {
+                            }
                         });
 
                         List<ScriptPack> packs;
@@ -4842,6 +4849,14 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
 
                             @Override
                             public void scriptImportError() {
+                            }
+
+                            @Override
+                            public void totalScriptCountDetermined(int scriptCount) {
+                            }
+
+                            @Override
+                            public void scriptImportStart(String scriptName) {
                             }
                         },
                                 Main.getDependencies(swf)
@@ -5011,7 +5026,7 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
 
         Main.startWork(translate("work.exporting.xaml") + "...", null, true);
         try {
-            new RetryTask(() -> {                
+            new RetryTask(() -> {
                 XamlExporter xamlExporter = new XamlExporter();
                 xamlExporter.exportSwf(swf, parentDir, projectName, 1);
             }, handler).run();
@@ -5061,12 +5076,11 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
     public void exportSwfXml(List<TreeItem> items) {
         View.checkAccess();
 
-        
         XmlExportDialog dialog = new XmlExportDialog(Main.getDefaultDialogsOwner());
         if (dialog.showExportDialog() != AppDialog.OK_OPTION) {
             return;
         }
-                
+
         Set<SWF> usedOpenables = new LinkedHashSet<>();
         Set<OpenableList> usedOpenableLists = new HashSet<>();
 
@@ -5127,9 +5141,9 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
                 return;
             }
             selFile = Helper.fixDialogFile(fc.getSelectedFile()).getAbsolutePath();
-            
+
             Configuration.lastExportDir.set(new File(selFile).getParentFile().getAbsolutePath());
-            
+
             if (!selFile.toLowerCase(Locale.ENGLISH).endsWith(".xml")) {
                 selFile = selFile + ".xml";
             }
@@ -7023,15 +7037,14 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
                 tagInfo.addInfo("general", "neededCharacters", Helper.joinStrings(needed, ", "));
             }
 
-            if (tag instanceof CharacterTag) {  
-                
+            if (tag instanceof CharacterTag) {
+
                 int characterId = ((CharacterTag) tag).getCharacterId();
-                                
+
                 //getting dependent characters/frames for the first time may be long task                
-                
                 Runnable addDependentFramesRunnable = new Runnable() {
                     @Override
-                    public void run() {                 
+                    public void run() {
                         Set<Integer> dependent = tag.getSwf().getDependentCharacters(characterId);
                         if (dependent != null) {
                             if (!dependent.isEmpty()) {
@@ -7043,13 +7056,13 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
                             tagInfo.addInfo("general", "dependentFrames", Helper.joinStrings(dependent2, ", "));
                         }
                         tagInfoPanel.updateTagInfo();
-                    } 
+                    }
                 };
-                
+
                 if (tag.getSwf().isDependentFramesLoaded() && tag.getSwf().isDependentCharactersLoaded()) {
                     addDependentFramesRunnable.run();
                 } else {
-                    loadTagInfoExecutor.execute(addDependentFramesRunnable);                    
+                    loadTagInfoExecutor.execute(addDependentFramesRunnable);
                 }
             }
 
@@ -7573,7 +7586,7 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
     public void showDebugStackFrame() {
         showDetail(DETAILCARDDEBUGSTACKFRAME);
     }
-    
+
     public void createTagFromFile(SWF swf, Class<?> cl, TreeNodeType createNodeType) {
         try (EditScope edit = beginEdit("history.create.tag", swf)) {
             SelectTagPositionDialog selectPositionDialog = new SelectTagPositionDialog(getMainFrame().getWindow(), swf, true);
@@ -7600,7 +7613,7 @@ public final class MainPanel extends JPanel implements TreeSelectionListener, Se
             }
         }
     }
-    
+
     public void handleCreateFromFile(Tag tag, TreeNodeType createNodeType) {
         if (createNodeType == null) {
             return;

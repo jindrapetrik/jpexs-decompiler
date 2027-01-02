@@ -22,7 +22,19 @@ package com.jpexs.decompiler.flash.importers;
  * @author JPEXS
  */
 public interface ScriptImporterProgressListener {
+    
+    /**
+     * Called when script count is determined
+     * @param scriptCount Script count
+     */
+    public void totalScriptCountDetermined(int scriptCount);
 
+    /**
+     * Called on script import start
+     * @param scriptName 
+     */
+    public void scriptImportStart(String scriptName);
+    
     /**
      * Called when script is imported.
      */

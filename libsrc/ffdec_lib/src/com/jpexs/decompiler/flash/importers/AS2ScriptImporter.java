@@ -129,6 +129,7 @@ public class AS2ScriptImporter {
         Map<String, List<String>> existingNamesMap = new HashMap<>();
 
         int importCount = 0;
+        List<ImportedScript> importedScripts = new ArrayList<>();
         for (String key : asms.keySet()) {
             if (CancellableWorker.isInterrupted()) {
                 throw new InterruptedException();
@@ -154,84 +155,127 @@ public class AS2ScriptImporter {
 
             String fileName = Path.combine(currentOutDir, name) + ".as";
             if (new File(fileName).exists()) {
-                try {
-                    if (importActionScript(fileName, asm, listener)) {
-                        importCount++;
-                    }
-                } catch (InterruptedException ex) {
-                    return importCount;
-                }
+                importedScripts.add(new ImportedScript(key + ".as", fileName, ImportType.AS, asm));
             }
-
             fileName = Path.combine(currentOutDir, name) + ".pcode";
             if (new File(fileName).exists()) {
-                asm.getSwf().informListeners("importing_as", fileName);
-                String txt = Helper.readTextFile(fileName);
-
-                boolean errored = false;
-                try {
-                    asm.setActions(ASMParser.parse(0, true, txt, asm.getSwf().version, false, asm.getSwf().getCharset(), asm.getSwf().getSwfProfile()));
-                } catch (IOException ex) {
-                    logger.log(Level.SEVERE, "error during script import, file: %file%".replace("%file%", fileName), ex);
-                    errored = true;
-                } catch (ActionParseException ex) {
-                    logger.log(Level.SEVERE, "%error% on line %line%, file: %file%".replace("%error%", ex.text).replace("%line%", Long.toString(ex.line)).replace("%file%", fileName), ex);
-                    errored = true;
-                }
-
-                if (!errored) {
-                    asm.setModified();
-                    importCount++;
-                    if (listener != null) {
-                        listener.scriptImported();
-                    }
-                } else {
-                    if (listener != null) {
-                        listener.scriptImportError();
-                    }
-                }
+                importedScripts.add(new ImportedScript(key + ".pcode", fileName, ImportType.PCODE, asm));
             }
-
             fileName = Path.combine(currentOutDir, name) + ".hex";
             if (new File(fileName).exists()) {
-                asm.getSwf().informListeners("importing_as", fileName);
-                String txt = Helper.readTextFile(fileName);
-
-                asm.setActionBytes(Helper.getBytesFromHexaText(txt));
-                asm.setModified();
-                importCount++;
-                if (listener != null) {
-                    listener.scriptImported();
-                }
+                importedScripts.add(new ImportedScript(key + ".hex", fileName, ImportType.HEX, asm));
             }
-
             fileName = Path.combine(currentOutDir, name) + ".txt";
             if (new File(fileName).exists()) {
-                asm.getSwf().informListeners("importing_as", fileName);
-                String txt = Helper.readTextFile(fileName);
+                importedScripts.add(new ImportedScript(key + ".txt", fileName, ImportType.TXT, asm));
+            }
+        }
 
-                boolean errored = false;
-                try {
-                    asm.setConstantPools(Helper.getConstantPoolsFromText(txt));
-                } catch (ConstantPoolTooBigException ex) {
-                    logger.log(Level.SEVERE, null, ex);
-                    errored = true;
-                }
-
-                if (!errored) {
+        if (listener != null) {
+            listener.totalScriptCountDetermined(importedScripts.size());        
+        }
+        
+        for (ImportedScript importedScript : importedScripts) {
+            if (CancellableWorker.isInterrupted()) {
+                throw new InterruptedException();
+            }
+            ASMSource asm = importedScript.asm;
+            String simpleName = importedScript.simpleName;
+            String fileName = importedScript.fileName;
+            ImportType type = importedScript.type;
+            String txt;
+            boolean errored = false;
+            if (listener != null) {
+                listener.scriptImportStart(simpleName);
+            }
+            switch (type) {
+                case AS:
+                    try {
+                        if (importActionScript(fileName, asm, listener)) {
+                            importCount++;
+                        }
+                    } catch (InterruptedException ex) {
+                        return importCount;
+                    }
+                    break;
+                case PCODE:
+                    asm.getSwf().informListeners("importing_as", fileName);
+                    txt = Helper.readTextFile(fileName);
+                    try {
+                        asm.setActions(ASMParser.parse(0, true, txt, asm.getSwf().version, false, asm.getSwf().getCharset(), asm.getSwf().getSwfProfile()));
+                    } catch (IOException ex) {
+                        logger.log(Level.SEVERE, "error during script import, file: %file%".replace("%file%", fileName), ex);
+                        errored = true;
+                    } catch (ActionParseException ex) {
+                        logger.log(Level.SEVERE, "%error% on line %line%, file: %file%".replace("%error%", ex.text).replace("%line%", Long.toString(ex.line)).replace("%file%", fileName), ex);
+                        errored = true;
+                    }
+                    if (!errored) {
+                        asm.setModified();
+                        importCount++;
+                        if (listener != null) {
+                            listener.scriptImported();
+                        }
+                    } else {
+                        if (listener != null) {
+                            listener.scriptImportError();
+                        }
+                    }
+                    break;
+                case HEX:
+                    asm.getSwf().informListeners("importing_as", fileName);
+                    txt = Helper.readTextFile(fileName);
+                    asm.setActionBytes(Helper.getBytesFromHexaText(txt));
                     asm.setModified();
                     importCount++;
                     if (listener != null) {
                         listener.scriptImported();
                     }
-                } else {
-                    if (listener != null) {
-                        listener.scriptImportError();
+                    break;
+
+                case TXT:
+                    asm.getSwf().informListeners("importing_as", fileName);
+                    txt = Helper.readTextFile(fileName);
+                    try {
+                        asm.setConstantPools(Helper.getConstantPoolsFromText(txt));
+                    } catch (ConstantPoolTooBigException ex) {
+                        logger.log(Level.SEVERE, null, ex);
+                        errored = true;
                     }
-                }
+                    if (!errored) {
+                        asm.setModified();
+                        importCount++;
+                        if (listener != null) {
+                            listener.scriptImported();
+                        }
+                    } else {
+                        if (listener != null) {
+                            listener.scriptImportError();
+                        }
+                    }
+                    break;
             }
         }
 
         return importCount;
+    }
+
+    private enum ImportType {
+        AS, PCODE, HEX, TXT
+    }
+
+    private class ImportedScript {
+
+        public String simpleName;
+        public String fileName;
+        public ImportType type;
+        public ASMSource asm;
+
+        public ImportedScript(String simpleName, String fileName, ImportType type, ASMSource asm) {
+            this.simpleName = simpleName;
+            this.fileName = fileName;
+            this.type = type;
+            this.asm = asm;
+        }
     }
 }

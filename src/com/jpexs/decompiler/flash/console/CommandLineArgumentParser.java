@@ -4514,8 +4514,10 @@ public class CommandLineArgumentParser {
                     scriptsFolder = baseFolder;
                 }
                 ScriptImporterProgressListener listener = new ScriptImporterProgressListener() {
+                    int totalCount = 0;
+                    int currentCount = 0;
                     @Override
-                    public void scriptImported() {
+                    public void scriptImported() {                           
                     }
 
                     @Override
@@ -4523,6 +4525,17 @@ public class CommandLineArgumentParser {
                         if (errorHandler == null || ((ConsoleAbortRetryIgnoreHandler) errorHandler).errorMode == AbortRetryIgnoreHandler.ABORT) {
                             System.exit(1);
                         }
+                    }
+
+                    @Override
+                    public void totalScriptCountDetermined(int scriptCount) {
+                        totalCount = scriptCount;
+                    }
+
+                    @Override
+                    public void scriptImportStart(String scriptName) {
+                        currentCount++;
+                        System.out.println("Importing script " + currentCount + "/" + totalCount + " " + scriptName);
                     }
                 };
                 new AS2ScriptImporter().importScripts(scriptsFolder, swf.getASMs(true), listener);
