@@ -484,7 +484,7 @@ public class ScriptPack extends AS3ClassTreeItem {
             String documentClass = abc.getSwf().getDocumentClass();
             if (documentClass != null) {
                 if (path.toRawString().equals(documentClass)) {
-                    writer.append("//Include all classes in the build").append("\r\n");
+                    writer.append("//Include all classes in the build").newLine();
                     writer.append("function __ffdec_include_classes():void { FFDecIncludeClasses; }");
                 }
             }
@@ -605,7 +605,7 @@ public class ScriptPack extends AS3ClassTreeItem {
             Path.createDirectorySafe(file.getParentFile());
         }
 
-        try (FileTextWriter writer = exportSettings.singleFile ? null : new FileTextWriter(Configuration.getCodeFormatting(), new FileOutputStream(file))) {
+        try (FileTextWriter writer = exportSettings.singleFile ? null : new FileTextWriter(Configuration.getScriptExportFormatting(), new FileOutputStream(file))) {
             FileTextWriter writer2 = exportSettings.singleFile ? exportSettings.singleFileWriter : writer;
             ConvertData convertData = new ConvertData();
             convertData.ignoreFrameScripts = exportSettings.ignoreFrameScripts;

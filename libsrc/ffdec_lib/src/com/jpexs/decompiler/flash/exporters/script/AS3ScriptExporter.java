@@ -473,7 +473,7 @@ public class AS3ScriptExporter {
                 String filePath = file.getPath();
                 String mxml = generateMxml(swf.version, swf.getAbcIndex(), item);
                 if (mxml != null) {
-                    Helper.writeFile(filePath, Utf8Helper.getBytes(mxml));
+                    Helper.writeFile(filePath, Utf8Helper.getBytes(Configuration.getScriptExportFormatting().normalizeLineEndings(mxml)));
                     files.add(filePath.toLowerCase());
                     continue;
                 }
@@ -524,7 +524,7 @@ public class AS3ScriptExporter {
                 File ffdecIncludeFilePath = outPath.resolve("FFDecIncludeClasses.as").toFile();
 
                 try (FileOutputStream fos = new FileOutputStream(ffdecIncludeFilePath)) {
-                    fos.write(Utf8Helper.getBytes(includeClassesBuilder.toString()));
+                    fos.write(Utf8Helper.getBytes(Configuration.getScriptExportFormatting().normalizeLineEndings(includeClassesBuilder.toString())));
                 } catch (FileNotFoundException ex) {
                     Logger.getLogger(AS3ScriptExporter.class.getName()).log(Level.SEVERE, null, ex);
                 } catch (IOException ex) {

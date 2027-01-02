@@ -722,7 +722,7 @@ public class ActionList extends ArrayList<Action> {
      */
     public void saveToFile(String fileName) {
         File file = new File(fileName);
-        try (FileTextWriter writer = new FileTextWriter(Configuration.getCodeFormatting(), new FileOutputStream(file))) {
+        try (FileTextWriter writer = new FileTextWriter(Configuration.getScriptExportFormatting(), new FileOutputStream(file))) {
             Action.actionsToString(new ArrayList<>(), 0, this, version, ScriptExportMode.PCODE, writer);
         } catch (IOException ex) {
             Logger.getLogger(ActionList.class.getName()).log(Level.SEVERE, null, ex);

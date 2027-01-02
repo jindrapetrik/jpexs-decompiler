@@ -107,7 +107,7 @@ public class ExportScriptTask implements Callable<File> {
                     }
                 }
 
-                try (FileTextWriter writer = exportSettings.singleFile ? null : new FileTextWriter(Configuration.getCodeFormatting(), new FileOutputStream(f))) {
+                try (FileTextWriter writer = exportSettings.singleFile ? null : new FileTextWriter(Configuration.getScriptExportFormatting(), new FileOutputStream(f))) {
                     FileTextWriter writer2 = exportSettings.singleFile ? exportSettings.singleFileWriter : writer;
                     ScriptExportMode exportMode = exportSettings.mode;
                     if (exportMode == ScriptExportMode.HEX) {

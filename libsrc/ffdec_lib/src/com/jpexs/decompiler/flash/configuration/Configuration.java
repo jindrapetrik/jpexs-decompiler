@@ -19,6 +19,7 @@ package com.jpexs.decompiler.flash.configuration;
 import com.jpexs.decompiler.flash.SWF;
 import com.jpexs.decompiler.flash.configuration.enums.GridSnapAccuracy;
 import com.jpexs.decompiler.flash.configuration.enums.GuidesSnapAccuracy;
+import com.jpexs.decompiler.flash.configuration.enums.ScriptExportLineEndings;
 import com.jpexs.decompiler.flash.exporters.modes.ExeExportMode;
 import com.jpexs.decompiler.flash.helpers.CodeFormatting;
 import com.jpexs.decompiler.flash.helpers.FontHelper;
@@ -1338,6 +1339,10 @@ public final class Configuration {
     @ConfigurationDefaultBoolean(false)
     public static ConfigurationItem<Boolean> logTagReadingErrors = null;
 
+    @ConfigurationDefaultString("auto")
+    @ConfigurationCategory("export")
+    public static ConfigurationItem<ScriptExportLineEndings> scriptExportLineEndings = null;
+
     private static Map<String, String> configurationDescriptions = new LinkedHashMap<>();
     private static Map<String, String> configurationTitles = new LinkedHashMap<>();
 
@@ -1757,6 +1762,15 @@ public final class Configuration {
         ret.indentString = indentString;
         ret.beginBlockOnNewLine = beginBlockOnNewLine.get();
         return ret;
+    }
+
+    /**
+     * @return Code formatting for script files, independent of editor line endings
+     */
+    public static CodeFormatting getScriptExportFormatting() {
+        CodeFormatting formatting = getCodeFormatting();
+        formatting.newLineChars = scriptExportLineEndings.get().getSeparator();
+        return formatting;
     }
 
     /**

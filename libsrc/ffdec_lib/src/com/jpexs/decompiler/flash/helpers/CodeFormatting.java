@@ -29,6 +29,20 @@ public class CodeFormatting {
     public String newLineChars = "\r\n";
 
     /**
+     * @param text Generated text that may already contain line breaks
+     * @return Text with consistent line endings
+     */
+    public String normalizeLineEndings(String text) {
+        if (text.indexOf('\r') >= 0) {
+            text = text.replace("\r\n", "\n").replace('\r', '\n');
+        }
+        if (!"\n".equals(newLineChars) && text.indexOf('\n') >= 0) {
+            return text.replace("\n", newLineChars);
+        }
+        return text;
+    }
+
+    /**
      * Indent string
      */
     public String indentString = "   ";

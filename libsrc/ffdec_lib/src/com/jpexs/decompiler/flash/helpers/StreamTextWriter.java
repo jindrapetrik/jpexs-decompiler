@@ -129,6 +129,9 @@ public class StreamTextWriter extends GraphTextWriter implements AutoCloseable {
             appendIndent();
         }
         try {
+            if (!str.equals(formatting.newLineChars)) {
+                str = formatting.normalizeLineEndings(str);
+            }
             writer.write(str);
             writtenBytes += str.length();
         } catch (IOException ex) {

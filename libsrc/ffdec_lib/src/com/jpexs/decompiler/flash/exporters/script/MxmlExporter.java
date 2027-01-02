@@ -358,7 +358,7 @@ public class MxmlExporter {
                     continue;
                 }
                 Files.createDirectories(document.getKey().toPath().getParent());
-                Files.write(document.getKey().toPath(), document.getValue().getBytes(StandardCharsets.UTF_8));
+                Files.write(document.getKey().toPath(), Configuration.getScriptExportFormatting().normalizeLineEndings(document.getValue()).getBytes(StandardCharsets.UTF_8));
             }
         }
         return file;
