@@ -127,6 +127,26 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result), result);
     }
 
+    @DataProvider(name = "lastSwitches")
+    public Object[][] lastSwitches() {
+        return new Object[][]{
+            {"case 0: break; case 1: trace(1);", "case 0:\nbreak;\ncase 1:\ntrace(1);\n"},
+            {"case 0: trace(0); break; case 1: trace(1); case 2: trace(2);",
+                "case 0:\ntrace(0);\nbreak;\ncase 1:\ntrace(1);\ncase 2:\ntrace(2);\n"},
+            {"case 0: trace(0); break; case 1: break; default: trace(2);",
+                "case 0:\ntrace(0);\nbreak;\ncase 1:\nbreak;\ndefault:\ntrace(2);\n"},
+            {"case 0: if(b) { break; } trace(0); case 1: trace(1);",
+                "case 0:\nif(b)\n{\nbreak;\n}\ntrace(0);\ncase 1:\ntrace(1);\n"}
+        };
+    }
+
+    @Test(dataProvider = "lastSwitches")
+    public void testSwitchAtTheEndOfFunction(String cases, String expectedCases) throws Exception {
+        String result = compileAndDecompile("function f(a, b) { switch(a) { " + cases + " } }");
+        Assert.assertEquals(result.replaceAll("(?m)^ +", ""), "function f(a, b)\n{\nswitch(a)\n{\n" + expectedCases + "}\n}");
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
     @DataProvider(name = "newMethodReceivers")
     public Object[][] newMethodReceivers() {
         return new Object[][]{

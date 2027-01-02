@@ -592,7 +592,7 @@ public class Graph {
      */
     protected void getReachableParts(BaseLocalData localData, GraphPart part, LinkedHashSet<GraphPart> ret, List<Loop> loops, List<ThrowState> throwStates) {
         // use LinkedHashSet to preserve order
-        getReachableParts(localData, part, ret, loops, throwStates, Collections.emptySet());
+        getReachableParts(localData, part, ret, loops, throwStates, Collections.emptySet(), false);
     }
 
     /**
@@ -604,8 +604,10 @@ public class Graph {
      * @param loops Loops
      * @param throwStates Throw states
      * @param stopParts Parts whose successors must not be traversed
+     * @param includeEnd Whether to include the end of AS1/2 function, which has
+     * no instruction
      */
-    private void getReachableParts(BaseLocalData localData, GraphPart part, LinkedHashSet<GraphPart> ret, List<Loop> loops, List<ThrowState> throwStates, Set<GraphPart> stopParts) {
+    private void getReachableParts(BaseLocalData localData, GraphPart part, LinkedHashSet<GraphPart> ret, List<Loop> loops, List<ThrowState> throwStates, Set<GraphPart> stopParts, boolean includeEnd) {
         GraphPart startPart = part;
         Stack<GraphPartQueue> stack = new Stack<>();
         GraphPartQueue queue = new GraphPartQueue();
@@ -677,7 +679,7 @@ public class Graph {
                 if (next == null) {
                     continue;
                 }
-                if (next.start >= code.size()) {
+                if (!includeEnd && next.start >= code.size()) {
                     continue;
                 }
 
@@ -849,10 +851,10 @@ public class Graph {
         Map<GraphPart, Integer> independentReachCounts = new HashMap<>();
         for (GraphPart p : parts) {
             LinkedHashSet<GraphPart> r1 = new LinkedHashSet<>();
-            getReachableParts(localData, p, r1, loops, throwStates);
+            getReachableParts(localData, p, r1, loops, throwStates, Collections.emptySet(), true);
             if (!caseEntries.isEmpty()) {
                 LinkedHashSet<GraphPart> independent = new LinkedHashSet<>();
-                getReachableParts(localData, p, independent, loops, throwStates, caseEntries);
+                getReachableParts(localData, p, independent, loops, throwStates, caseEntries, true);
                 independent.add(p);
                 for (GraphPart reached : independent) {
                     independentReachCounts.merge(reached, 1, Integer::sum);
