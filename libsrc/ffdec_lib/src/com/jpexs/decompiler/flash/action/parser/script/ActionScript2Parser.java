@@ -2175,14 +2175,17 @@ public class ActionScript2Parser {
             s = lex();
 
             while (s.type != SymbolType.BRACKET_CLOSE) {
-                if (s.type != SymbolType.COMMA) {
-                    lexer.pushback(s);
-                }
                 arrCnt++;
-                ret.add(expression(inWith, inFunction, inMethod, inTellTarget, true, variables, functions, false, hasEval));
-                s = lex();
-                if (!s.isType(SymbolType.COMMA, SymbolType.BRACKET_CLOSE)) {
+                if (s.type == SymbolType.COMMA) { //skipped item, like in [1,,2]
+                    ret.add(new DirectValueActionItem(Undefined.INSTANCE));
+                } else {
+                    lexer.pushback(s);
+                    ret.add(expression(inWith, inFunction, inMethod, inTellTarget, true, variables, functions, false, hasEval));
+                    s = lex();
                     expected(s, lexer.yyline(), SymbolType.COMMA, SymbolType.BRACKET_CLOSE);
+                }
+                if (s.type == SymbolType.COMMA) {
+                    s = lex();
                 }
             }
         } else {
