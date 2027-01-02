@@ -671,6 +671,13 @@ public class LoopDetector {
                 }
             }
 
+            GraphPart onlyContinuation = getOnlyContinuation(loop, outParts, parentContinues, parentBreaks,
+                    switchBreaks, exceptionTargets, backEdges, walker);
+            if (onlyContinuation != null && !isSwitchFallthroughExit(loop, onlyContinuation, switchParts, backEdges, walker)) {
+                loop.loopBreak = onlyContinuation;
+                continue;
+            }
+
             Set<GraphPart> excludedTargets = new LinkedHashSet<>(classifiedAbruptTargets);
             excludedTargets.addAll(exceptionTargets);
 
@@ -930,6 +937,81 @@ public class LoopDetector {
             }
         }
         return true;
+    }
+
+    /**
+     * Gets the exit where the code continues after a loop inside another loop
+     * or a switch, when all its other exits end the method. That exit is the
+     * break, even when it only leads to the next round of the parent loop or to
+     * the break of the switch.
+     *
+     * @param loop Loop
+     * @param outParts Exit parts
+     * @param parentContinues Continues and precontinues of the parent loops
+     * @param parentBreaks Breaks of the parent loops and switches
+     * @param switchBreaks Breaks of the switches
+     * @param exceptionTargets Exception targets
+     * @param backEdges Back edges
+     * @param walker Walker
+     * @return The exit or null
+     */
+    private GraphPart getOnlyContinuation(Loop loop, Set<GraphPart> outParts, Set<GraphPart> parentContinues,
+            Set<GraphPart> parentBreaks, List<GraphPart> switchBreaks, Set<GraphPart> exceptionTargets,
+            Set<GraphPartEdge> backEdges, PrevNextWalker walker) {
+        if ((loop.parentLoop == null && parentBreaks.isEmpty()) || outParts.size() < 2) {
+            return null;
+        }
+        Set<GraphPart> loopCode = new HashSet<>(loop.loopBody);
+        for (GraphPart outPart : outParts) {
+            loopCode.addAll(getReachable(outPart, backEdges, Collections.emptySet(), walker, Collections.emptySet()));
+        }
+        GraphPart continuation = null;
+        for (GraphPart outPart : outParts) {
+            if (exceptionTargets.contains(outPart)
+                    || !continuesOutside(loop, outPart, loopCode, backEdges, walker)) {
+                continue;
+            }
+            if (continuation != null) {
+                return null;
+            }
+            continuation = outPart;
+        }
+        if (continuation == null || (parentBreaks.contains(continuation) && !switchBreaks.contains(continuation))) {
+            return null;
+        }
+        if (parentContinues.contains(continuation)
+                && (continuation.nextParts.size() <= 1 || !isParentPreContinueOnly(loop, continuation))) {
+            return null;
+        }
+        return continuation;
+    }
+
+    /**
+     * Checks whether the exit leads to the next round of a parent loop, or to
+     * code which can be reached without the loop.
+     *
+     * @param loop Loop
+     * @param outPart Exit part
+     * @param loopCode Body of the loop and everything after its exits
+     * @param backEdges Back edges
+     * @param walker Walker
+     * @return False if the exit only ends the method
+     */
+    private boolean continuesOutside(Loop loop, GraphPart outPart, Set<GraphPart> loopCode, Set<GraphPartEdge> backEdges, PrevNextWalker walker) {
+        if (getReachable(outPart, Collections.emptySet(), Collections.emptySet(), walker, Collections.emptySet()).contains(loop.loopContinue)) {
+            return true;
+        }
+        for (GraphPart part : getReachable(outPart, backEdges, Collections.emptySet(), walker, Collections.emptySet())) {
+            if (part.start >= codeSize) {
+                continue;
+            }
+            for (GraphPart prev : walker.getPrev(part)) {
+                if (prev.start >= 0 && !loopCode.contains(prev)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean leadsOnlyToAbruptTargets(
