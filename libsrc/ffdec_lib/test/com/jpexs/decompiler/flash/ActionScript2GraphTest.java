@@ -2112,4 +2112,27 @@ public class ActionScript2GraphTest {
         Assert.assertEquals(compileAndDecompile(result).replace("return undefined;", "return;"), result);
     }
 
+    @DataProvider(name = "nestedLoopsInDoWhile")
+    public Object[][] nestedLoopsInDoWhile() {
+        return new Object[][]{
+            {"do { while(a) { if(b) { break; } c(); } } while(d);",
+                "while(true) { if(a) { if(!b) { c(); continue; } } if(!d) { break; } }"},
+            {"do { while(a) { if(b) { break; } c(); } e(); } while(d);",
+                "while(true) { if(a) { if(!b) { c(); continue; } } e(); if(!d) { break; } }"},
+            {"while(f) { do { while(a) { if(b) { break; } c(); } } while(d); }",
+                "while(f) { while(true) { if(a) { if(!b) { c(); continue; } } if(!d) { break; } } }"},
+            {"do { e(); while(a) { if(b) { break; } c(); } } while(d);",
+                "do { e(); while(a) { if(b) { break; } c(); } } while(d);"},
+            {"do { if(b) { continue; } c(); } while(d);",
+                "do { if(!b) { c(); } } while(d);"}
+        };
+    }
+
+    @Test(dataProvider = "nestedLoopsInDoWhile")
+    public void testContinueDoesNotReachDoWhileCondition(String source, String expected) throws Exception {
+        String result = compileAndDecompile(source);
+        Assert.assertEquals(result.replaceAll("\\s+", " "), expected);
+        Assert.assertEquals(compileAndDecompile(result), result);
+    }
+
 }
