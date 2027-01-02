@@ -6807,7 +6807,9 @@ public class Graph {
             continuingCases.removeIf(this::isPartReturnOnly);
             if (continuingCases.size() > 1 && continuingCases.size() < caseCount) {
                 GraphPart sharedTail = getMostCommonPart(localData, continuingCases, loops, throwStates, stopPart, caseEntries);
-                if (sharedTail != null) {
+                // A tail which is a case itself is only a fallthrough. Its
+                // body belongs to the switch.
+                if (sharedTail != null && !caseEntries.contains(sharedTail)) {
                     breakPart = sharedTail;
                 }
             }
