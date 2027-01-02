@@ -1148,6 +1148,22 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
     }
 
     @Test(dataProvider = "switchFallthroughReturns")
+    public void testSwitchFallthroughToLastCaseAtMethodEnd(boolean inIf) throws Exception {
+        String indent = inIf ? "            " : "         ";
+        decompilePCodeWithLines((inIf ? "getlocal1\niffalse done\n" : "")
+                + "getlocal1\nlookupswitch done, [zero, one]\n"
+                + "zero: " + switchTrace("zero")
+                + "one: " + switchTrace("one")
+                + "done: returnvoid\n",
+                (inIf ? "         if(param1)\n         {\n" : "")
+                + indent + "switch(param1)\n" + indent + "{\n"
+                + indent + "   case 0:\n" + indent + "      trace(\"zero\");\n"
+                + indent + "   case 1:\n" + indent + "      trace(\"one\");\n"
+                + indent + "}\n"
+                + (inIf ? "         }\n" : ""));
+    }
+
+    @Test(dataProvider = "switchFallthroughReturns")
     public void testSwitchSharedTailTiedWithFallthroughReturn(boolean inTry) throws Exception {
         String pcode = "pushbyte 0\nsetlocal2\nprotected_start: jump dispatch\n"
                 + "zero: label\n" + switchTrace("zero") + "jump shared\n"
