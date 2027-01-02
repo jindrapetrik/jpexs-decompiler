@@ -2217,14 +2217,17 @@ public class ActionScript3Parser {
             s = lex();
 
             while (s.type != SymbolType.BRACKET_CLOSE) {
-                if (s.type != SymbolType.COMMA) {
-                    lexer.pushback(s);
-                }
                 arrCnt++;
-                ret.add(expression(allOpenedNamespaces, thisType, pkg, needsActivation, importedClasses, openedNamespaces, registerVars, inFunction, inMethod, true, variables, false, abc));
-                s = lex();
-                if (!s.isType(SymbolType.COMMA, SymbolType.BRACKET_CLOSE)) {
+                if (s.type == SymbolType.COMMA) { //skipped item, like in [1,,2]
+                    ret.add(new UndefinedAVM2Item(null, null));
+                } else {
+                    lexer.pushback(s);
+                    ret.add(expression(allOpenedNamespaces, thisType, pkg, needsActivation, importedClasses, openedNamespaces, registerVars, inFunction, inMethod, true, variables, false, abc));
+                    s = lex();
                     expected(s, lexer.yyline(), SymbolType.COMMA, SymbolType.BRACKET_CLOSE);
+                }
+                if (s.type == SymbolType.COMMA) {
+                    s = lex();
                 }
             }
         } else {

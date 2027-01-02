@@ -210,4 +210,16 @@ public class ActionScript2CompilerTest extends ActionScript2TestBase {
                 + "Jump label_1\n"
                 + "label_2:");
     }
+
+    @Test
+    public void arrayLiteralCommas() {
+        testCompilation("a = [1, 2,];\n"
+                + "b = [1,, 2];", "ConstantPool \"a\", \"b\"\n"
+                + "Push \"a\", 2, 1, 2\n"
+                + "InitArray\n"
+                + "SetVariable\n"
+                + "Push \"b\", 2, undefined, 1, 3\n"
+                + "InitArray\n"
+                + "SetVariable");
+    }
 }
