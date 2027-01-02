@@ -247,6 +247,7 @@ import com.jpexs.decompiler.flash.abc.avm2.instructions.xml.DXNSLateIns;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.xml.EscXAttrIns;
 import com.jpexs.decompiler.flash.abc.avm2.instructions.xml.EscXElemIns;
 import com.jpexs.decompiler.flash.abc.avm2.model.AVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.ApplyTypeAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.CoerceAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.ConstructPropAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.ConstructSuperAVM2Item;
@@ -286,6 +287,7 @@ import com.jpexs.decompiler.flash.abc.avm2.model.clauses.AssignmentAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.clauses.DeclarationAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.clauses.ForEachInAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.clauses.ForInAVM2Item;
+import com.jpexs.decompiler.flash.abc.avm2.model.operations.AsTypeAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.operations.PreDecrementAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.model.operations.PreIncrementAVM2Item;
 import com.jpexs.decompiler.flash.abc.avm2.parser.script.AbcIndexing;
@@ -2271,17 +2273,58 @@ public class AVM2Code implements Cloneable {
         toSourceCount = 0;
     }
 
+    // Resolve the target of "as" for the declaration only. A runtime Class
+    // value does not tell us the type of the resulting instance.
+    private GraphTargetItem asRegisterType(Set<String> usedDeobfuscations, ABC abc, GraphTargetItem target) {
+        if (target instanceof FullMultinameAVM2Item) {
+            int index = ((FullMultinameAVM2Item) target).multinameIndex;
+            GraphTargetItem type = AbcIndexing.multinameToType(usedDeobfuscations, index, abc, abc.constants);
+            return type == null ? TypeItem.UNBOUNDED : type;
+        }
+        if (target instanceof GetLexAVM2Item && ((GetLexAVM2Item) target).isStatic) {
+            GetLexAVM2Item lex = (GetLexAVM2Item) target;
+            if (lex.type instanceof TypeItem && ((TypeItem) lex.type).fullTypeName.toRawString().equals(lex.getRawPropertyName())) {
+                return lex.type;
+            }
+        }
+        if (target instanceof GetPropertyAVM2Item && ((GetPropertyAVM2Item) target).isStatic) {
+            GetPropertyAVM2Item property = (GetPropertyAVM2Item) target;
+            if (property.propertyName instanceof FullMultinameAVM2Item && property.type != null
+                    && property.type.equals(asRegisterType(usedDeobfuscations, abc, property.propertyName))) {
+                return property.type;
+            }
+        }
+        if (target instanceof ApplyTypeAVM2Item) {
+            ApplyTypeAVM2Item applied = (ApplyTypeAVM2Item) target;
+            GraphTargetItem base = asRegisterType(usedDeobfuscations, abc, applied.object);
+            if (base == TypeItem.UNBOUNDED) {
+                return TypeItem.UNBOUNDED;
+            }
+            List<GraphTargetItem> params = new ArrayList<>();
+            for (GraphTargetItem param : applied.params) {
+                GraphTargetItem type = param instanceof NullAVM2Item ? param : asRegisterType(usedDeobfuscations, abc, param);
+                if (type == TypeItem.UNBOUNDED) {
+                    return TypeItem.UNBOUNDED;
+                }
+                params.add(type);
+            }
+            return new ApplyTypeAVM2Item(null, null, base, params);
+        }
+        return TypeItem.UNBOUNDED;
+    }
+
     /**
      * Handles declaration of registers.
      *
+     * @param usedDeobfuscations Used deobfuscations
+     * @param abc ABC
      * @param minreg Minimal register id
      * @param assignment Assignment
      * @param declaredRegisters Declared registers
-     * @param declaredSlots Declared slots
      * @param reg Register id
      * @return Assignment
      */
-    private GraphTargetItem handleDeclareReg(int minreg, GraphTargetItem assignment, DeclarationAVM2Item[] declaredRegisters, List<Slot> declaredSlots, int reg) {
+    private GraphTargetItem handleDeclareReg(Set<String> usedDeobfuscations, ABC abc, int minreg, GraphTargetItem assignment, DeclarationAVM2Item[] declaredRegisters, int reg) {
 
         //do not add declarations for reserved local registers like function arguments
         if (reg < minreg) {
@@ -2299,6 +2342,8 @@ public class AVM2Code implements Cloneable {
                 vtype = ((ConvertAVM2Item) assignment.value).type;
             } else if (assignment.value instanceof CoerceAVM2Item) {
                 vtype = ((CoerceAVM2Item) assignment.value).typeObj;
+            } else if (assignment.value instanceof AsTypeAVM2Item) {
+                vtype = asRegisterType(usedDeobfuscations, abc, ((AsTypeAVM2Item) assignment.value).rightSide);
             } else if (assignment instanceof LocalRegAVM2Item) { //for..in
                 vtype = ((LocalRegAVM2Item) assignment).type;
             } else if (assignment instanceof GetSlotAVM2Item) { //for..in
@@ -2328,7 +2373,8 @@ public class AVM2Code implements Cloneable {
         boolean isUndefined = !(assignment instanceof LocalRegAVM2Item) && !(assignment instanceof GetSlotAVM2Item)
                 && assignment.value != null && (assignment.value instanceof UndefinedAVM2Item);
         boolean isCoerced = (assignment instanceof LocalRegAVM2Item)
-                || (assignment.value instanceof ConvertAVM2Item) || (assignment.value instanceof CoerceAVM2Item);
+                || (assignment.value instanceof ConvertAVM2Item) || (assignment.value instanceof CoerceAVM2Item)
+                || (assignment.value instanceof AsTypeAVM2Item);
         if (isUndefined) {
             vtype = TypeItem.UNBOUNDED;
         }
@@ -2546,14 +2592,14 @@ public class AVM2Code implements Cloneable {
                     int reg = ((LocalRegAVM2Item) fei.expression.object).regIndex;
                     //Also when declared before (var x:XML; ... for each (x in list)), so the
                     //coerce after nextvalue types a declaration that only saw null so far
-                    fei.expression.object = handleDeclareReg(minreg, fei.expression.object, declaredRegisters, declaredSlots, reg);
+                    fei.expression.object = handleDeclareReg(usedDeobfuscations, abc, minreg, fei.expression.object, declaredRegisters, reg);
                 }
             }
             if (currentItem instanceof ForInAVM2Item) {
                 ForInAVM2Item fi = (ForInAVM2Item) currentItem;
                 if (fi.expression.object instanceof LocalRegAVM2Item) {
                     int reg = ((LocalRegAVM2Item) fi.expression.object).regIndex;
-                    fi.expression.object = handleDeclareReg(minreg, fi.expression.object, declaredRegisters, declaredSlots, reg);
+                    fi.expression.object = handleDeclareReg(usedDeobfuscations, abc, minreg, fi.expression.object, declaredRegisters, reg);
                 }
             }
 
@@ -2561,7 +2607,7 @@ public class AVM2Code implements Cloneable {
                 if (subItem instanceof SetLocalAVM2Item) {
                     SetLocalAVM2Item setLocal = (SetLocalAVM2Item) subItem;
                     int reg = setLocal.regIndex;
-                    GraphTargetItem dec = handleDeclareReg(minreg, subItem, declaredRegisters, declaredSlots, reg);
+                    GraphTargetItem dec = handleDeclareReg(usedDeobfuscations, abc, minreg, subItem, declaredRegisters, reg);
                     if (dec != subItem) { //declared right now
                         if (subItem == currentItem) {
                             items.set(i, dec);
@@ -2578,7 +2624,7 @@ public class AVM2Code implements Cloneable {
                         || (subItem instanceof PreIncrementAVM2Item)) {
                     if (((AssignmentAVM2Item) subItem).getObject() instanceof LocalRegAVM2Item) {
                         int reg = ((LocalRegAVM2Item) ((AssignmentAVM2Item) subItem).getObject()).regIndex;
-                        handleDeclareReg(minreg, subItem, declaredRegisters, declaredSlots, reg);
+                        handleDeclareReg(usedDeobfuscations, abc, minreg, subItem, declaredRegisters, reg);
                     }
                 }
                 /*

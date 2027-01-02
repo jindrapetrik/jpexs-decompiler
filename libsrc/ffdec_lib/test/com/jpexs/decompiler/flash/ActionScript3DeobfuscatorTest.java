@@ -396,6 +396,48 @@ public class ActionScript3DeobfuscatorTest extends ActionScriptTestBase {
         };
     }
 
+    @Test
+    public void testAsTypeAndCoerceDeclareStringLocal() throws Exception {
+        String stringType = "QName(PackageNamespace(\"\"),\"String\")\n";
+        decompilePCode("pushnull\nastype " + stringType + "setlocal3\n"
+                + "getlocal1\npushbyte 60\nmodulo\nconvert_u\nsetlocal2\n"
+                + "getlocal2\ncoerce " + stringType + "coerce " + stringType + "setlocal3\n"
+                + "getlocal3\ngetproperty QName(PackageNamespace(\"\"),\"length\")\nreturnvalue\n",
+                "         var _loc3_:String = null as String;\n"
+                + "         var _loc2_:uint = param1 % 60;\n"
+                + "         _loc3_ = _loc2_;\n"
+                + "         return _loc3_.length;\n", false);
+    }
+
+    @Test
+    public void testAsTypeLateAfterUndefinedLocal() throws Exception {
+        decompilePCode("pushundefined\nsetlocal2\n"
+                + "getlocal1\ngetlex QName(PackageNamespace(\"\"),\"String\")\nastypelate\nsetlocal2\n"
+                + "getlocal2\ngetproperty QName(PackageNamespace(\"\"),\"length\")\nreturnvalue\n",
+                "         var _loc2_:String = undefined;\n"
+                + "         _loc2_ = param1 as String;\n"
+                + "         return _loc2_.length;\n", false);
+    }
+
+    @Test
+    public void testAsTypeLateVectorLocal() throws Exception {
+        decompilePCode("getlocal1\ngetlex QName(PackageNamespace(\"__AS3__.vec\"),\"Vector\")\n"
+                + "getlex QName(PackageNamespace(\"\"),\"String\")\napplytype 1\nastypelate\nsetlocal2\n"
+                + "getlocal2\ngetproperty QName(PackageNamespace(\"\"),\"length\")\nreturnvalue\n",
+                "         var _loc2_:Vector.<String> = param1 as Vector.<String>;\n"
+                + "         return _loc2_.length;\n", false);
+    }
+
+    @Test
+    public void testConflictingAsTypesKeepUntypedLocal() throws Exception {
+        decompilePCode("getlocal1\nastype QName(PackageNamespace(\"\"),\"String\")\nsetlocal2\n"
+                + "getlocal1\nastype QName(PackageNamespace(\"\"),\"Array\")\nsetlocal2\n"
+                + "getlocal2\ngetproperty QName(PackageNamespace(\"\"),\"length\")\nreturnvalue\n",
+                "         var _loc2_:* = param1 as String;\n"
+                + "         _loc2_ = param1 as Array;\n"
+                + "         return _loc2_.length;\n", false);
+    }
+
     @Test(dataProvider = "shortCircuitConstantAssignments")
     public void testShortCircuitConstantAssignmentWithTemporary(String branch, String operator, boolean simplify) throws Exception {
         boolean originalSimplify = Configuration.simplifyExpressions.get();

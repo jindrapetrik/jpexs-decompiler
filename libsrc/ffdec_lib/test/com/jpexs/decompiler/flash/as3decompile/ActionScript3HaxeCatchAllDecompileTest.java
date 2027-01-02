@@ -56,7 +56,7 @@ public class ActionScript3HaxeCatchAllDecompileTest extends ActionScript3Decompi
     @Test
     public void testHaxeCatchAllInLoop() {
         decompileMethod("haxe_catch_all", "testHaxeCatchAllInLoop",
-                "var _loc4_:* = null as String;\r\n"
+                "var _loc4_:String = null as String;\r\n"
                 + "var _loc5_:* = null;\r\n"
                 + "var _loc3_:int = 0;\r\n"
                 + "while(_loc3_ < int(param1.length))\r\n"
