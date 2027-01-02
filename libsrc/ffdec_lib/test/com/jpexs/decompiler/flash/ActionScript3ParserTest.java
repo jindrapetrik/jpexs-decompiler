@@ -186,6 +186,55 @@ public class ActionScript3ParserTest {
         assertEquals(calledLocals, Collections.singletonList(1));
     }
 
+    private byte[] compile(String source) throws Exception {
+        SWF swf = new SWF();
+        ABC abc = new DoABC2Tag(swf).getABC();
+        AbcIndexing index = swf.getAbcIndex();
+        index.selectAbc(abc);
+        new ActionScript3Parser(index).addScript(source, "Test.as", 0, 0, null, abc);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        abc.saveToStream(baos);
+        return baos.toByteArray();
+    }
+
+    @DataProvider(name = "variableLists")
+    public Object[][] variableLists() {
+        return new Object[][]{
+            {"private var a:int = 1, b:String, c = 3;", "private var a:int = 1; private var b:String; private var c = 3;"},
+            {"public static const A:int = 1, B:int = A + 2;", "public static const A:int = 1; public static const B:int = A + 2;"},
+            {"function run():* { var a:int = 1, b:String, c = a + 1; return c; }",
+                "function run():* { var a:int = 1; var b:String; var c = a + 1; return c; }"},
+            {"function run():* { const a:int = 1, b:int = 2; return a + b; }",
+                "function run():* { const a:int = 1; const b:int = 2; return a + b; }"},
+            {"function run():* { for (var i:int = 0, n:int = 5; i < n; i++, n--) { i++; } }",
+                "function run():* { var i:int = 0; var n:int = 5; for (; i < n; i++, n--) { i++; } }"}
+        };
+    }
+
+    @Test(dataProvider = "variableLists")
+    public void testVariableLists(String list, String separate) throws Exception {
+        String source = "package { public class Test { " + list + " } }";
+        assertEquals(compile(source), compile("package { public class Test { " + separate + " } }"));
+        assertEquals(simpleParse(source).size(), 0);
+    }
+
+    @Test
+    public void testScriptVariableList() throws Exception {
+        String source = "package { public class Test { } } ";
+        assertEquals(compile(source + "var a:int = 1, b:int = 2;"), compile(source + "var a:int = 1; var b:int = 2;"));
+        assertEquals(simpleParse(source + "var a:int = 1, b:int = 2;").size(), 0);
+        assertFalse(simpleParse(source + "var a:int = 1, ;").isEmpty());
+    }
+
+    private List<SimpleParseException> simpleParse(String source) throws Exception {
+        List<SimpleParseException> errors = new ArrayList<>();
+        new ActionScript3SimpleParser(new DoABC2Tag(new SWF()).getABC()).parse(source, new HashMap<>(), new HashMap<>(), errors,
+                new ArrayList<>(), new HashMap<>(), new HashMap<>(), null, new HashMap<>(),
+                new HashMap<>(), new HashMap<>(), new HashMap<>(), new HashMap<>(), new HashMap<>(),
+                new HashMap<>(), null, new ArrayList<>());
+        return errors;
+    }
+
     @Test
     public void testComputedXmlAttributeReferences() throws Exception {
         ABC abc = new DoABC2Tag(new SWF()).getABC();
